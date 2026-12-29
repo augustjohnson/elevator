@@ -35,22 +35,22 @@ August has settled these. Implementation should not reopen them.
 - It runs on a spare AMD machine with Ubuntu Server.
 - Versions are plain numbers, with no codenames.
 
-## Needs a yes
+## Decided from Claude’s recommendations
 
-These are Claude’s recommendations, not decisions yet. They are sorted by how hard they would be to change later.
+August said yes to these on Dec 29, 2026, three of them with changes. They are sorted by how hard they would be to change later.
 
-| Recommendation | Why | Cost to change | Your call |
-| --- | --- | --- | --- |
-| Permission is enforced by plain code in the app, never by a prompt or a model | An agent can be tricked; a code check can’t be talked around | High | Undecided |
-| The app holds every credential, including the model key, and passes requests along | A compromised worker has nothing worth stealing, and spending has one cap | High | Undecided |
-| One owner per install, but every record stores who acted | Skips accounts and roles now, and leaves room for family later | High | Undecided |
-| A change can’t edit the checks that judge it without the owner’s approval | Otherwise an agent can pass by weakening the test | High | Undecided |
-| Agents and test runs live in a virtual machine, never on the host | Tests run code that an agent wrote | Medium | Undecided |
-| Claude Agent SDK for sessions, behind one thin module | File editing, shell and resumable sessions come built in; the cost is a tie to Claude | Medium | Undecided |
-| Evidence expires when the code, a dependency or the model changes | Keeps claims true after the task ends | Medium | Undecided |
-| SQLite for both the app and Gitea | One app makes small writes; PostgreSQL can wait for a real need | Low | Undecided |
-| No “always allow” button; standing rules are written on a rules page | Permissions otherwise pile up unnoticed | Low | Undecided |
-| Email through Fastmail for notifications | No new app or account; T-Mobile’s email-to-text no longer works | Low | Undecided |
+| Decision | Why | Cost to change |
+| --- | --- | --- |
+| Permission is enforced by plain code in the app, never by a prompt or a model | An agent can be tricked; a code check can’t be talked around | High |
+| The app holds every credential, including the model key, and passes requests along | A compromised worker has nothing worth stealing, and spending has one cap | High |
+| One owner per install, but every record stores who acted | Skips accounts and roles now, and leaves room for family later | High |
+| A change can’t edit the checks that judge it without the owner’s approval. Gitea enforces this with protected file patterns on tests, CI config, linter config and lockfiles | Otherwise an agent can pass by weakening the test | High |
+| Agents and test runs live in a virtual machine, never on the host | Tests run code that an agent wrote | Medium |
+| Claude Agent SDK for sessions, behind one thin module | File editing, shell and resumable sessions come built in; the cost is a tie to Claude | Medium |
+| Evidence expires when the code or a dependency changes. A model change expires only claims a model judged | Keeps claims true after the task ends, without rerunning every test on each model upgrade | Medium |
+| SQLite for both the app and Gitea | One app makes small writes; PostgreSQL can wait for a real need | Low |
+| No “always allow” button; standing rules are written on a rules page | Permissions otherwise pile up unnoticed | Low |
+| Email through Fastmail for notifications. A link in an email opens a page to confirm on, and never approves anything by itself | No new app or account; T-Mobile’s email-to-text no longer works. Link scanners open links automatically | Low |
 
 ## Permission rules
 
@@ -122,3 +122,4 @@ Each step ends with a test. Don’t start the next one until it passes.
 - [ ] What is the monthly cap on model spending?
 - [ ] Should every new package ask first, or only ones that ship to users?
 - [ ] Which websites can workers reach by default?
+- [ ] How does the owner answer questions away from home, when nothing is reachable from the public internet: a private network such as Tailscale or WireGuard, or replies by email?
