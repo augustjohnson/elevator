@@ -1,0 +1,124 @@
+# Elevator decisions and build plan
+
+Dec 29, 2026 · @August
+
+Elevator is a self-hosted app where one person works with AI agents in live sessions that produce ideas or code. Agents work freely inside an isolated machine, and nothing leaves it without permission.
+
+## The system
+
+| Part | Job | Credentials it holds |
+| --- | --- | --- |
+| App (Django) | Sessions, grants, questions, log | All of them |
+| Repos (Gitea) | Code, pull requests, check results | Its own accounts only |
+| Workers (virtual machine) | Run agents and tests | One short-lived token per task |
+| Model provider | Inference, outside our control | None of ours |
+
+Every task has five parts:
+
+- **Goal:** what we want, and what is out of scope
+- **Context:** the notes, code and past decisions it needs
+- **Budget:** what it is worth spending, including which model
+- **Permission:** what it may touch, and until when
+- **Evidence:** how we know it worked
+
+## Decided
+
+August has settled these. Implementation should not reopen them.
+
+- The project is called Elevator. Everything inside it has a plain, generic name.
+- It is self-hosted, with inference from a major provider.
+- Django for the app, for its flexibility. Gitea for code, to avoid depending on an outside host.
+- The main interface is a live session, similar to Claude Code, with guardrails on what comes out.
+- There is one kind of session. Its output can be ideas or code.
+- The five parts are named Goal, Context, Budget, Permission and Evidence.
+- It is mostly for software projects.
+- It runs on a spare AMD machine with Ubuntu Server.
+- Versions are plain numbers, with no codenames.
+
+## Needs a yes
+
+These are Claude’s recommendations, not decisions yet. They are sorted by how hard they would be to change later.
+
+| Recommendation | Why | Cost to change | Your call |
+| --- | --- | --- | --- |
+| Permission is enforced by plain code in the app, never by a prompt or a model | An agent can be tricked; a code check can’t be talked around | High | Undecided |
+| The app holds every credential, including the model key, and passes requests along | A compromised worker has nothing worth stealing, and spending has one cap | High | Undecided |
+| One owner per install, but every record stores who acted | Skips accounts and roles now, and leaves room for family later | High | Undecided |
+| A change can’t edit the checks that judge it without the owner’s approval | Otherwise an agent can pass by weakening the test | High | Undecided |
+| Agents and test runs live in a virtual machine, never on the host | Tests run code that an agent wrote | Medium | Undecided |
+| Claude Agent SDK for sessions, behind one thin module | File editing, shell and resumable sessions come built in; the cost is a tie to Claude | Medium | Undecided |
+| Evidence expires when the code, a dependency or the model changes | Keeps claims true after the task ends | Medium | Undecided |
+| SQLite for both the app and Gitea | One app makes small writes; PostgreSQL can wait for a real need | Low | Undecided |
+| No “always allow” button; standing rules are written on a rules page | Permissions otherwise pile up unnoticed | Low | Undecided |
+| Email through Fastmail for notifications | No new app or account; T-Mobile’s email-to-text no longer works | Low | Undecided |
+
+## Permission rules
+
+A grant is one sentence with four parts: *this task* may *push code* to *the recipe site repo* until *the task ends*. If any part can’t be filled in, the grant is too vague to give.
+
+| Allowed from the start | Asks first | Never grantable |
+| --- | --- | --- |
+| Read the task’s repo | Add a package | Change its own grants |
+| Edit its own copy | Reach a new website | Edit or delete the log |
+| Run tests | Merge or deploy | Read stored credentials |
+| Save notes | Delete data |  |
+| Push to its own branch | Change the checks |  |
+
+1. No matching grant means no.
+2. The owner can answer a question with no, once, or for this task.
+3. No answer means the action waits. Silence is never approval.
+4. An approval covers one exact action. If the action changes, it must be asked again.
+5. An agent that starts another agent can pass on only what it already has.
+6. Grants end with the task.
+7. Every check is logged, including refusals.
+
+## Records to store
+
+Five records cover version 0.1. Every one also stores who acted and when.
+
+| Record | Main fields |
+| --- | --- |
+| Task | Goal, out of scope, budget, repo, status, model used |
+| Grant | Task, action, target, expiry, the question that created it |
+| Question | Task, options, recommendation, cost of being wrong, whether it can be undone, answer, reason |
+| Evidence | Task, claim, check run, commit, result, what makes it stale |
+| Log entry | Task, event, details; entries are added, never edited |
+
+Copy each log entry to a second machine that the app can add to but not change.
+
+## Build order
+
+Each step ends with a test. Don’t start the next one until it passes.
+
+1. **Prepare the machine.** Install Ubuntu Server LTS, turn on virtualization, use SSH keys only, and set a fixed local address.
+   - Test: `kvm-ok` passes, and nothing is reachable from the public internet.
+2. **Set up Gitea.** Add a separate worker account and protect `main`.
+   - Test: the worker account tries to push to `main` and is refused.
+3. **Set up the worker machine.** Run Claude Code and the test runner inside it.
+   - Test: it opens a pull request with check results, and it can’t reach other devices at home.
+4. **Set up backups.** Copy Gitea off the machine every night.
+   - Test: a full restore works on another machine.
+5. **Use it for a week.** Write down every wrong question and every missing one.
+   - Test: the list exists. It becomes the spec for step 6.
+6. **Build the smallest app.** Tasks, grants, questions and the log, with one protected action: merging.
+   - Test: a merge without a grant fails, and so does a merge after the code changes.
+7. **Move sessions into the app.** Questions appear in the session, or by email when the owner is away.
+   - Test: a session pauses on a question and resumes the next day.
+8. **Make evidence expire.** Checks run again when something they depend on changes.
+   - Test: a dependency update reruns the right checks without being asked.
+
+## Not now
+
+- The paperback look
+- A family interface, possibly called El
+- Several agents working together
+- Suggested rules based on past answers
+- Router log analysis, which is a separate project; workers must not be able to read those logs
+
+## Open questions
+
+- [ ] What are the machine’s CPU, memory and disk?
+- [ ] Which small repo goes first?
+- [ ] What is the monthly cap on model spending?
+- [ ] Should every new package ask first, or only ones that ship to users?
+- [ ] Which websites can workers reach by default?
