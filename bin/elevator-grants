@@ -12,7 +12,8 @@ names (/srv/elevator/jobs.toml, on the machine only), then writes:
                                       for jobs granted `model`
 
 Each job has one token, kept in /srv/elevator/grants/tokens.json. It's the
-job's login to both proxies, so the real model key never enters a worker.
+job's login to both proxies, so the owner's Claude token never enters a
+worker.
 Taking a job out of jobs.toml revokes its token. A running worker VM named
 after the job gets the token and proxy settings.
 
@@ -170,7 +171,7 @@ def caddyfile(jobs, tokens):
         "{",
         "\tadmin unix//data/admin.sock",
         "\tauto_https off",
-        # The model key is in the running config; don't save it to disk.
+        # The owner's token is in the running config; don't save it to disk.
         "\tpersist_config off",
         "}",
         "",
@@ -180,22 +181,23 @@ def caddyfile(jobs, tokens):
         "}",
         "",
         "# The model proxy, on the worker network only. A job granted `model`",
-        "# sends its token; the proxy swaps it for the real key.",
+        "# signs in with its token; the proxy swaps it for the owner's Claude",
+        "# token, so requests count against the owner's subscription.",
         f"http://{GATEWAY}:{MODEL_PORT} {{",
         f"\tbind {GATEWAY}",
         "\tlog {",
         "\t\tformat filter {",
-        "\t\t\trequest>headers>X-Api-Key delete",
+        "\t\t\trequest>headers>Authorization delete",
         "\t\t}",
         "\t}",
     ]
     for job in model_jobs:
         out += [
-            f"\t@{job} header X-Api-Key {tokens[job]['token']}",
+            f"\t@{job} header Authorization \"Bearer {tokens[job]['token']}\"",
             f"\thandle @{job} {{",
             "\t\treverse_proxy https://api.anthropic.com {",
-            "\t\t\theader_up X-Api-Key {$ANTHROPIC_API_KEY}",
-            "\t\t\theader_up -Authorization",
+            "\t\t\theader_up Authorization \"Bearer {$CLAUDE_CODE_OAUTH_TOKEN}\"",
+            "\t\t\theader_up -X-Api-Key",
             "\t\t}",
             "\t}",
         ]
@@ -230,7 +232,8 @@ def worker_env(job, token, model):
     }
     if model:
         env["ANTHROPIC_BASE_URL"] = f"http://{GATEWAY}:{MODEL_PORT}"
-        env["ANTHROPIC_API_KEY"] = token
+        # Claude Code signs in with this as if it were a subscription token.
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
     return env
 
 

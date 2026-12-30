@@ -46,7 +46,7 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     volumes:
       - /srv/elevator/caddy/etc:/etc/caddy:ro
       - /srv/elevator/caddy/data:/data

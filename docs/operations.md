@@ -106,7 +106,8 @@ changes nothing. It writes the rules for:
 - **The egress proxy** (Squid, port 3128): the job's hosts and nothing else.
   Every request is logged with the job's name, allowed or refused.
 - **The model proxy** (Caddy, port 8080): only jobs granted `model`. It swaps
-  the job's token for `ANTHROPIC_API_KEY` from `.env`, so the key never
+  the job's token for `CLAUDE_CODE_OAUTH_TOKEN` from `.env` (the owner's
+  Claude subscription, from `claude setup-token`), so that token never
   enters a worker.
 
 Each job has one token, its login to both proxies, kept in
