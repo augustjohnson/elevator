@@ -14,6 +14,13 @@ sudo /opt/elevator/host/setup.sh
 This installs Docker from the Ubuntu archive, generates `.env`, installs the
 hourly cron job and starts Gitea at http://elevator.lan:3000.
 
+Then set the machine to your time zone, so the midnight reboot happens at
+your midnight (`timedatectl list-timezones` lists them):
+
+```
+sudo timedatectl set-timezone America/New_York
+```
+
 ## Looking at things
 
 | What | Command |
@@ -34,7 +41,7 @@ Everything moves to its newest version on its own:
   and starts the new version. A new version migrates the database on start
   and can't be rolled back except from a snapshot.
 - **Ubuntu and Docker:** unattended-upgrades installs security and regular
-  updates daily and reboots at 04:00 when one needs it.
+  updates daily and reboots at midnight, local time, when one needs it.
 - **This repo's config:** the same hourly run does `git pull --ff-only`, so a
   merged change reaches the machine within the hour. Run it now with
   `sudo bin/elevator-reconcile`.
