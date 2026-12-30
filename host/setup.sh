@@ -29,4 +29,8 @@ if [[ ! -f $REPO/.env ]]; then
   echo "Created $REPO/.env with a generated Gitea secret key."
 fi
 
+# LXD comes as a snap and refreshes itself; it runs the worker VMs.
+snap list lxd >/dev/null 2>&1 || snap install lxd
+"$REPO/host/workers.sh"
+
 "$REPO/bin/elevator-reconcile"
