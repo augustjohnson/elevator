@@ -245,10 +245,15 @@ def hand_out(jobs, tokens):
     if r.returncode:
         log(f"WARN: lxc list failed: {r.stderr.strip()}")
         return
-    vms = {i["name"] for i in json.loads(r.stdout) if i["status"] == "Running"}
-    for job in jobs.keys() & vms:
+    vms = {i["name"]: i["config"] for i in json.loads(r.stdout) if i["status"] == "Running"}
+    for job in jobs.keys() & vms.keys():
         env = worker_env(job, tokens[job]["token"], "model" in granted(jobs, job))
-        # For `lxc exec` sessions, and as a file for services inside.
+        # For `lxc exec` sessions, and as a file for services inside. Settings
+        # it no longer gets (a grant taken away) are removed.
+        stale = [k for k in vms[job] if k.startswith("environment.")
+                 and k.removeprefix("environment.") not in env]
+        for key in stale:
+            subprocess.run([LXC, "config", "unset", job, key], check=False)
         subprocess.run([LXC, "config", "set", job, *(f"environment.{k}={v}" for k, v in env.items())],
                        check=False)
         envfile = "".join(f"{k}={shlex.quote(v)}\n" for k, v in env.items())
