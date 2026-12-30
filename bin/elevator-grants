@@ -42,8 +42,9 @@ MODEL_PORT = 8080
 # Reached without the egress proxy: Gitea through the fence, the model
 # through the model proxy.
 NOT_EGRESS = {"gitea", "model"}
-# Squid drops to this user and reads the passwords file as it.
-SQUID_GID = 13
+# The Ubuntu Squid image runs everything, Squid included, as this user, so
+# the passwords file must be readable by its group.
+SQUID_GID = 584792
 LXC = shutil.which("lxc", path="/snap/bin:" + os.environ.get("PATH", ""))
 
 
@@ -145,7 +146,7 @@ def squid_conf(grants, jobs):
         "# One line per request: job, worker address, result, method, URL.",
         "logformat elevator %un %>a %Ss/%>Hs %rm %ru",
         "access_log stdio:/dev/stdout elevator",
-        "cache_log stdio:/dev/stdout",
+        "cache_log /dev/stdout",
         "cache deny all",
         "via off",
         "forwarded_for delete",

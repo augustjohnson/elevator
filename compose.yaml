@@ -60,6 +60,8 @@ services:
     container_name: squid
     restart: unless-stopped
     network_mode: host
+    # The image's Pebble passes Squid's log through only when verbose.
+    command: ["--verbose"]
     volumes:
       - /srv/elevator/squid/etc:/etc/squid:ro
     logging: *logging
