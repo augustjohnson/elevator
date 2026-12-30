@@ -20,6 +20,9 @@ systemctl enable --now docker
 
 # The rootless Gitea image runs as uid 1000 inside the container.
 install -d -o 1000 -g 1000 -m 0750 /srv/elevator/gitea/data /srv/elevator/gitea/config
+install -d -m 0700 /srv/elevator/grants /srv/elevator/caddy/etc /srv/elevator/caddy/data
+install -d -m 0755 /srv/elevator/squid/etc
+[[ -f /srv/elevator/jobs.toml ]] || install -m 0600 "$REPO/host/jobs.toml.example" /srv/elevator/jobs.toml
 chmod +x "$REPO"/bin/*
 
 if [[ ! -f $REPO/.env ]]; then

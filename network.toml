@@ -1,0 +1,24 @@
+# Named network grants. A job reaches only the names it's granted, which are
+# listed per job in /srv/elevator/jobs.toml on the machine. bin/elevator-grants
+# turns them into the proxies' rules.
+#
+# A host matches exactly. A leading dot (".example.com") also matches every
+# name under it. Only HTTPS (and plain HTTP on port 80) goes through.
+
+[gitea]
+description = "The job's own repos on this machine. Every job has it, and it doesn't go through the egress proxy."
+
+[model]
+description = "Inference, through the model proxy, which adds the key on the way out."
+
+[python-packages]
+description = "Installing Python packages."
+hosts = ["pypi.org", "files.pythonhosted.org"]
+
+[node-packages]
+description = "Installing Node packages."
+hosts = ["registry.npmjs.org"]
+
+[github-read]
+description = "Cloning public code from GitHub. The proxy can't tell reading from writing; the name says what it's for."
+hosts = ["github.com", "codeload.github.com", "objects.githubusercontent.com"]

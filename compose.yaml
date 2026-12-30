@@ -2,6 +2,10 @@
 # their newest images; see docs/operations.md.
 name: elevator
 
+# Logs go to the journal: journalctl CONTAINER_NAME=squid (or gitea, caddy).
+x-logging: &logging
+  driver: journald
+
 services:
   gitea:
     # Rootless: Gitea runs as an unprivileged user inside the container, with
@@ -24,9 +28,38 @@ services:
       # No Gravatar, CDNs or version checks: Gitea doesn't call out on its own.
       GITEA__server__OFFLINE_MODE: "true"
       GITEA__cron_0X2E_update_checker__ENABLED: "false"
+    # Caddy is Gitea's front door on 3000; Gitea itself listens locally only.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3001:3000"
       - "2222:2222"
+    logging: *logging
     volumes:
       - /srv/elevator/gitea/data:/var/lib/gitea
       - /srv/elevator/gitea/config:/etc/gitea
+
+  # Gitea's front door on 3000, and the model proxy on the worker network.
+  # Host networking: Docker's port forwarding rewrites addresses in a way the
+  # worker fence rejects. Config is written by bin/elevator-grants.
+  caddy:
+    image: docker.io/library/caddy:latest
+    container_name: caddy
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - /srv/elevator/caddy/etc:/etc/caddy:ro
+      - /srv/elevator/caddy/data:/data
+    logging: *logging
+
+  # The egress proxy: workers reach outside hosts only through here, and only
+  # the hosts their job's grants name. Canonical's `latest` tag is stale; this
+  # track is the Squid in Ubuntu 26.04 and gets its security fixes.
+  squid:
+    image: docker.io/ubuntu/squid:7.2-26.04
+    container_name: squid
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /srv/elevator/squid/etc:/etc/squid:ro
+    logging: *logging

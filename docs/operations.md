@@ -27,7 +27,9 @@ sudo timedatectl set-timezone America/New_York
 |---|---|
 | Is everything up? | `docker compose ps` |
 | Reconcile and update log | `journalctl -t elevator` |
-| Gitea log | `docker logs -f gitea` |
+| Gitea log | `journalctl -f CONTAINER_NAME=gitea` |
+| Egress proxy log (every worker request) | `journalctl -f CONTAINER_NAME=squid` |
+| Model proxy and Gitea front door log | `journalctl -f CONTAINER_NAME=caddy` |
 | Gitea version | `docker exec gitea gitea --version` |
 | Snapshots before updates | `ls -lh /srv/elevator/snapshots` |
 
@@ -79,6 +81,41 @@ it with `sudo host/workers.sh` after changing it):
 | Running workers | `lxc list` |
 | Shell in a worker | `lxc exec NAME -- bash` |
 | The fence rules | `lxc network acl show workers-egress` |
+
+## Network grants
+
+A worker reaches the outside world only through two proxies on 10.77.0.1,
+and only what its job is granted:
+
+- **Named grants** are in `network.toml` in this repo: each name lists the
+  hosts it allows (`python-packages` is `pypi.org` and
+  `files.pythonhosted.org`). Add or change names there.
+- **Which job gets which names** is in `/srv/elevator/jobs.toml`, on the
+  machine only. A job is a worker VM with the same name. `gitea` is always
+  granted; a job that isn't listed gets nothing else.
+
+  ```
+  [fence-test]
+  network = ["model", "python-packages"]
+  ```
+
+After editing `jobs.toml`, apply it with `sudo bin/elevator-grants` (the
+hourly reconcile also runs it). It refuses a grant name that doesn't exist and
+changes nothing. It writes the rules for:
+
+- **The egress proxy** (Squid, port 3128): the job's hosts and nothing else.
+  Every request is logged with the job's name, allowed or refused.
+- **The model proxy** (Caddy, port 8080): only jobs granted `model`. It swaps
+  the job's token for `ANTHROPIC_API_KEY` from `.env`, so the key never
+  enters a worker.
+
+Each job has one token, its login to both proxies, kept in
+`/srv/elevator/grants/tokens.json`. Removing a job from `jobs.toml` revokes
+it. A running VM named after the job gets the token and proxy settings, for
+`lxc exec` sessions and in `/etc/elevator/env` for services inside it.
+
+Caddy also serves Gitea on port 3000, for the home network and workers. Gitea
+itself listens on `127.0.0.1:3001` only.
 
 ## Gitea accounts
 
