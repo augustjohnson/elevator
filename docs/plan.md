@@ -35,6 +35,9 @@ August has settled these. Implementation should not reopen them.
 - It runs on a spare AMD machine with Ubuntu Server.
 - SSH accepts passwords as well as keys. The machine is reachable only from the home network.
 - Everything updates itself to the newest version: Ubuntu daily, rebooting at midnight when needed, and Gitea and other services within the hour. Data is snapshotted before each service update.
+- Network access is granted by name, per job. Each name lists the hosts it allows, and a job reaches only the names it was granted. The first names are `gitea`, `model`, `python-packages`, `node-packages` and `github-read`.
+- Network grants are enforced outside the worker. Its network reaches only Gitea and two proxies on the machine: one allows only the job’s granted hosts and logs every request, the other adds the model key, so the key never enters the worker.
+- LXD runs the worker virtual machine.
 - Versions are plain numbers, with no codenames.
 
 ## The machine
@@ -70,7 +73,7 @@ August said yes to these on Dec 29, 2026, three of them with changes. They are s
 
 ## Permission rules
 
-A grant is one sentence with four parts: *this task* may *push code* to *the recipe site repo* until *the task ends*. If any part can’t be filled in, the grant is too vague to give.
+A grant is one sentence with four parts: *this task* may *push code* to *the recipe site repo* until *the task ends*. If any part can’t be filled in, the grant is too vague to give. Network grants use the same sentence with a name as the target: *this task* may *reach python-packages* until *the task ends*.
 
 | Allowed from the start | Asks first | Never grantable |
 | --- | --- | --- |
@@ -110,8 +113,8 @@ Each step ends with a test. Don’t start the next one until it passes.
    - Test: `/dev/kvm` exists and `kvm_amd` is loaded, and nothing is reachable from the public internet.
 2. **Set up Gitea.** Add a separate worker account and protect `main`. *Done Dec 30, 2026.*
    - Test: the worker account tries to push to `main` and is refused.
-3. **Set up the worker machine.** Run Claude Code and the test runner inside it.
-   - Test: it opens a pull request with check results, and it can’t reach other devices at home.
+3. **Set up the worker machine.** An LXD virtual machine on its own network, the proxy for named network grants, the model proxy, and Claude Code and the test runner inside the machine.
+   - Test: it opens a pull request with check results, it can’t reach other devices at home or hosts outside its grants, and no model key is visible inside it.
 4. **Set up backups.** Copy Gitea off the machine every night.
    - Test: a full restore works on another machine.
 5. **Use it for a week.** Write down every wrong question and every missing one.
@@ -137,5 +140,5 @@ Each step ends with a test. Don’t start the next one until it passes.
 - [ ] Which small repo goes first?
 - [ ] What is the monthly cap on model spending?
 - [ ] Should every new package ask first, or only ones that ship to users?
-- [ ] Which websites can workers reach by default?
+- [ ] Which network grants does a job get by default? `gitea` always; should `model` be default too?
 - [ ] How does the owner answer questions away from home, when nothing is reachable from the public internet: a private network such as Tailscale or WireGuard, or replies by email?
