@@ -1,0 +1,32 @@
+# Elevator's services on the machine. bin/elevator-reconcile keeps them on
+# their newest images; see docs/operations.md.
+name: elevator
+
+services:
+  gitea:
+    # Rootless: Gitea runs as an unprivileged user inside the container, with
+    # its own SSH server on 2222. Moves to each new release within the hour.
+    image: docker.io/gitea/gitea:latest-rootless
+    container_name: gitea
+    restart: unless-stopped
+    environment:
+      GITEA__server__DOMAIN: elevator.lan
+      GITEA__server__ROOT_URL: http://elevator.lan:3000/
+      GITEA__server__SSH_DOMAIN: elevator.lan
+      GITEA__server__SSH_PORT: "2222"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__security__SECRET_KEY: ${GITEA_SECRET_KEY:?run host/setup.sh}
+      # Accounts are made by the owner only, and nothing is visible signed out.
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
+      GITEA__repository__DEFAULT_PRIVATE: private
+      # No Gravatar, CDNs or version checks: Gitea doesn't call out on its own.
+      GITEA__server__OFFLINE_MODE: "true"
+      GITEA__cron_0X2E_update_checker__ENABLED: "false"
+    ports:
+      - "3000:3000"
+      - "2222:2222"
+    volumes:
+      - /srv/elevator/gitea/data:/var/lib/gitea
+      - /srv/elevator/gitea/config:/etc/gitea

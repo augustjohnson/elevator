@@ -1,0 +1,3 @@
+// Installed to /etc/apt/apt.conf.d/ by bin/elevator-reconcile. Edit the repo copy.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
