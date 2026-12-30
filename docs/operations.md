@@ -60,6 +60,26 @@ in `compose.yaml` to the last good version (say `gitea/gitea:29.0.0-rootless`),
 push, and run `sudo bin/elevator-reconcile`. Put `latest-rootless` back once
 a fixed release is out.
 
+## Workers
+
+Worker VMs run under LXD, set up by `host/workers.sh` (setup runs it; re-run
+it with `sudo host/workers.sh` after changing it):
+
+- **Storage:** the `workers` pool, a 150 GB LVM thin pool in the disk space
+  the installer left unused.
+- **Network:** the `workers` bridge at 10.77.0.1/24, with no NAT, no IPv6
+  and no outside DNS. Its rules (`workers-egress`) let a worker open
+  connections only to 10.77.0.1 on 3000 (Gitea), 3128 (egress proxy) and
+  8080 (model proxy). Everything else is rejected.
+- **Profile:** `worker` gives each VM 2 CPUs, 3 GB of memory and a 30 GB disk
+  on that network. Start one with `lxc launch ubuntu:26.04 NAME --vm -p worker`.
+
+| What | Command |
+|---|---|
+| Running workers | `lxc list` |
+| Shell in a worker | `lxc exec NAME -- bash` |
+| The fence rules | `lxc network acl show workers-egress` |
+
 ## Gitea accounts
 
 Registration is off, so accounts are made from the command line. The owner
