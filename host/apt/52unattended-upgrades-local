@@ -8,4 +8,5 @@ Unattended-Upgrade::Allowed-Origins {
 };
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+// The time is the machine's local time; set its zone with timedatectl.
+Unattended-Upgrade::Automatic-Reboot-Time "00:00";
