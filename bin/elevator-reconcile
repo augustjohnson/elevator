@@ -54,11 +54,16 @@ if [[ -n $running && -n $wanted && $running != "$wanted" ]]; then
   ls -1t "$DATA"/snapshots/gitea-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
 fi
 
+# Proxy rules from network.toml and jobs.toml, before the proxies start.
+if ! "$REPO/bin/elevator-grants"; then
+  log "WARN: grants failed; the proxies keep their last rules"
+fi
+
 docker compose up -d --remove-orphans --quiet-pull
 
 # Say so if Gitea doesn't come back, usually a failed migration.
 for _ in {1..30}; do
-  curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && exit 0
+  curl -fsS http://127.0.0.1:3001/api/healthz >/dev/null 2>&1 && exit 0
   sleep 2
 done
 log "ERROR: gitea isn't healthy; see docker logs gitea, and restore steps in docs/operations.md"

@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Turn network grants into proxy rules, and give each worker its token.
+
+Reads the named grants (network.toml, in this repo) and which job gets which
+names (/srv/elevator/jobs.toml, on the machine only), then writes:
+
+  /srv/elevator/squid/etc/squid.conf  egress proxy: each job reaches only the
+                                      hosts its grants name; every request,
+                                      allowed or refused, is logged
+  /srv/elevator/squid/etc/passwords   one login per job
+  /srv/elevator/caddy/etc/Caddyfile   Gitea's front door, and the model proxy
+                                      for jobs granted `model`
+
+Each job has one token, kept in /srv/elevator/grants/tokens.json. It's the
+job's login to both proxies, so the owner's Claude token never enters a
+worker.
+Taking a job out of jobs.toml revokes its token. A running worker VM named
+after the job gets the token and proxy settings.
+
+If anything is wrong (a missing grant name, a bad job name) it changes
+nothing and exits non-zero, so the proxies keep their last rules.
+
+Run hourly by bin/elevator-reconcile, and by hand after editing jobs.toml:
+
+    sudo /opt/elevator/bin/elevator-grants
+"""
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(os.environ.get("ELEVATOR_REPO", "/opt/elevator"))
+DATA = Path(os.environ.get("ELEVATOR_DATA", "/srv/elevator"))
+GATEWAY = os.environ.get("ELEVATOR_GATEWAY", "10.77.0.1")
+EGRESS_PORT = 3128
+MODEL_PORT = 8080
+# Reached without the egress proxy: Gitea through the fence, the model
+# through the model proxy.
+NOT_EGRESS = {"gitea", "model"}
+# The Ubuntu Squid image runs everything, Squid included, as this user, so
+# the passwords file must be readable by its group.
+SQUID_GID = 584792
+LXC = shutil.which("lxc", path="/snap/bin:" + os.environ.get("PATH", ""))
+
+
+def log(msg):
+    print(f"elevator-grants: {msg}", flush=True)
+
+
+def fail(msg):
+    log(f"ERROR: {msg}; nothing changed")
+    sys.exit(1)
+
+
+def write(path, text, mode=0o600, gid=None):
+    """Replace path atomically. Returns whether the file changed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.read_text() == text:
+        st = path.stat()
+        owner_ok = gid is None or os.geteuid() != 0 or st.st_gid == gid
+        if (st.st_mode & 0o777) == mode and owner_ok:
+            return False
+        os.chmod(path, mode)
+        if not owner_ok:
+            os.chown(path, 0, gid)
+        return True
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, mode)
+    if gid is not None and os.geteuid() == 0:
+        os.chown(tmp, 0, gid)
+    os.replace(tmp, path)
+    return True
+
+
+def load():
+    try:
+        grants = tomllib.loads((REPO / "network.toml").read_text())
+        path = DATA / "jobs.toml"
+        jobs = tomllib.loads(path.read_text()) if path.exists() else {}
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        fail(str(e))
+    for name, grant in grants.items():
+        for host in grant.get("hosts", []):
+            if not re.fullmatch(r"\.?[a-z0-9.-]+", host):
+                fail(f"network.toml: {name}: bad host {host!r}")
+    for job, spec in jobs.items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", job):
+            fail(f"jobs.toml: bad job name {job!r} (lowercase letters, digits, dashes)")
+        for name in spec.get("network", []):
+            if name not in grants:
+                fail(f"jobs.toml: {job}: no network grant named {name!r}")
+    return grants, jobs
+
+
+def apr1(token):
+    out = subprocess.run(["openssl", "passwd", "-apr1", "-stdin"], input=token,
+                         capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+def logins(jobs):
+    """One token per job; new jobs get one, removed jobs lose theirs."""
+    path = DATA / "grants" / "tokens.json"
+    old = json.loads(path.read_text()) if path.exists() else {}
+    new = {}
+    for job in jobs:
+        if job in old:
+            new[job] = old[job]
+        else:
+            token = secrets.token_urlsafe(32)
+            new[job] = {"token": token, "hash": apr1(token)}
+            log(f"{job}: new token")
+    for job in old.keys() - new.keys():
+        log(f"{job}: token revoked")
+    write(path, json.dumps(new, indent=2) + "\n")
+    return new
+
+
+def granted(jobs, job):
+    return set(jobs[job].get("network", [])) | {"gitea"}
+
+
+def squid_conf(grants, jobs):
+    out = [
+        "# Written by bin/elevator-grants from network.toml and jobs.toml. Don't edit.",
+        f"http_port {GATEWAY}:{EGRESS_PORT}",
+        "auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwords",
+        "auth_param basic realm elevator",
+        "acl job proxy_auth REQUIRED",
+        "acl SSL_ports port 443",
+        "acl Safe_ports port 80 443",
+        "acl CONNECT method CONNECT",
+        "http_access deny !Safe_ports",
+        "http_access deny CONNECT !SSL_ports",
+        "http_access deny !job",
+    ]
+    for name, grant in grants.items():
+        if name not in NOT_EGRESS and grant.get("hosts"):
+            out.append(f"acl grant_{name} dstdomain {' '.join(grant['hosts'])}")
+    for job in jobs:
+        names = sorted(n for n in granted(jobs, job) - NOT_EGRESS if grants[n].get("hosts"))
+        if names:
+            out.append(f"acl job_{job} proxy_auth {job}")
+            out += [f"http_access allow job_{job} grant_{n}" for n in names]
+    out += [
+        "http_access deny all",
+        "# One line per request: job, worker address, result, method, URL.",
+        "logformat elevator %un %>a %Ss/%>Hs %rm %ru",
+        "access_log stdio:/dev/stdout elevator",
+        "cache_log /dev/stdout",
+        "cache deny all",
+        "via off",
+        "forwarded_for delete",
+        "shutdown_lifetime 3 seconds",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def caddyfile(jobs, tokens):
+    model_jobs = [j for j in jobs if "model" in granted(jobs, j)]
+    out = [
+        "# Written by bin/elevator-grants from jobs.toml. Don't edit.",
+        "{",
+        "\tadmin unix//data/admin.sock",
+        "\tauto_https off",
+        # The owner's token is in the running config; don't save it to disk.
+        "\tpersist_config off",
+        "}",
+        "",
+        "# Gitea's front door, for the home network and for workers.",
+        ":3000 {",
+        "\treverse_proxy 127.0.0.1:3001",
+        "}",
+        "",
+        "# The model proxy, on the worker network only. A job granted `model`",
+        "# signs in with its token; the proxy swaps it for the owner's Claude",
+        "# token, so requests count against the owner's subscription.",
+        f"http://{GATEWAY}:{MODEL_PORT} {{",
+        f"\tbind {GATEWAY}",
+        "\tlog {",
+        "\t\tformat filter {",
+        "\t\t\trequest>headers>Authorization delete",
+        "\t\t}",
+        "\t}",
+    ]
+    for job in model_jobs:
+        out += [
+            f"\t@{job} header Authorization \"Bearer {tokens[job]['token']}\"",
+            f"\thandle @{job} {{",
+            "\t\treverse_proxy https://api.anthropic.com {",
+            "\t\t\theader_up Authorization \"Bearer {$CLAUDE_CODE_OAUTH_TOKEN}\"",
+            "\t\t\theader_up -X-Api-Key",
+            "\t\t}",
+            "\t}",
+        ]
+    out += ['\trespond "This job has no model grant." 403', "}", ""]
+    return "\n".join(out)
+
+
+def running(container):
+    if not shutil.which("docker"):
+        return False
+    r = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", container],
+                       capture_output=True, text=True)
+    return r.stdout.strip() == "true"
+
+
+def reload(container, cmd):
+    if not running(container):
+        return
+    r = subprocess.run(["docker", "exec", container, *cmd], capture_output=True, text=True)
+    if r.returncode:
+        log(f"WARN: {container} reload failed: {(r.stderr or r.stdout).strip()}")
+    else:
+        log(f"{container}: reloaded")
+
+
+def worker_env(job, token, model):
+    proxy = f"http://{job}:{token}@{GATEWAY}:{EGRESS_PORT}"
+    env = {
+        "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
+        "http_proxy": proxy, "https_proxy": proxy,
+        "NO_PROXY": f"elevator.lan,{GATEWAY}", "no_proxy": f"elevator.lan,{GATEWAY}",
+    }
+    if model:
+        env["ANTHROPIC_BASE_URL"] = f"http://{GATEWAY}:{MODEL_PORT}"
+        # Claude Code signs in with this as if it were a subscription token.
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+    return env
+
+
+def hand_out(jobs, tokens):
+    """Give each running worker VM its job's settings."""
+    if not LXC:
+        return
+    r = subprocess.run([LXC, "list", "-f", "json"], capture_output=True, text=True)
+    if r.returncode:
+        log(f"WARN: lxc list failed: {r.stderr.strip()}")
+        return
+    vms = {i["name"]: i["config"] for i in json.loads(r.stdout) if i["status"] == "Running"}
+    for job in jobs.keys() & vms.keys():
+        env = worker_env(job, tokens[job]["token"], "model" in granted(jobs, job))
+        # For `lxc exec` sessions, and as a file for services inside. Settings
+        # it no longer gets (a grant taken away) are removed.
+        stale = [k for k in vms[job] if k.startswith("environment.")
+                 and k.removeprefix("environment.") not in env]
+        for key in stale:
+            subprocess.run([LXC, "config", "unset", job, key], check=False)
+        subprocess.run([LXC, "config", "set", job, *(f"environment.{k}={v}" for k, v in env.items())],
+                       check=False)
+        envfile = "".join(f"{k}={shlex.quote(v)}\n" for k, v in env.items())
+        script = (
+            "install -d -m 0755 /etc/elevator && umask 077 && cat > /etc/elevator/env && "
+            f"grep -q ' elevator.lan$' /etc/hosts || echo '{GATEWAY} elevator.lan' >> /etc/hosts"
+        )
+        r = subprocess.run([LXC, "exec", job, "--", "sh", "-c", script], input=envfile,
+                           capture_output=True, text=True)
+        if r.returncode:
+            log(f"WARN: {job}: couldn't write its settings: {r.stderr.strip()}")
+
+
+def main():
+    grants, jobs = load()
+    tokens = logins(jobs)
+    passwords = "".join(f"{job}:{tokens[job]['hash']}\n" for job in jobs)
+    squid_changed = write(DATA / "squid/etc/passwords", passwords, 0o640, SQUID_GID)
+    squid_changed |= write(DATA / "squid/etc/squid.conf", squid_conf(grants, jobs), 0o644)
+    caddy_changed = write(DATA / "caddy/etc/Caddyfile", caddyfile(jobs, tokens))
+    if squid_changed:
+        reload("squid", ["squid", "-k", "reconfigure"])
+    if caddy_changed:
+        reload("caddy", ["caddy", "reload", "--config", "/etc/caddy/Caddyfile",
+                         "--address", "unix//data/admin.sock"])
+    hand_out(jobs, tokens)
+    log(f"{len(jobs)} job(s): " + ", ".join(
+        f"{j} [{' '.join(sorted(granted(jobs, j)))}]" for j in jobs) if jobs else "no jobs")
+
+
+if __name__ == "__main__":
+    main()

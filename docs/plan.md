@@ -38,6 +38,7 @@ August has settled these. Implementation should not reopen them.
 - Network access is granted by name, per job. Each name lists the hosts it allows, and a job reaches only the names it was granted. The first names are `gitea`, `model`, `python-packages`, `node-packages` and `github-read`.
 - Network grants are enforced outside the worker. Its network reaches only Gitea and two proxies on the machine: one allows only the job’s granted hosts and logs every request, the other adds the model key, so the key never enters the worker.
 - LXD runs the worker virtual machine.
+- Inference uses the owner’s Claude Pro subscription, through Claude Code. The model proxy holds the subscription token. Workers share its usage limits with the owner’s own use, and there is no per-request cost to cap.
 - Versions are plain numbers, with no codenames.
 
 ## The machine
@@ -138,7 +139,7 @@ Each step ends with a test. Don’t start the next one until it passes.
 
 - [x] What are the machine’s CPU, memory and disk? See [The machine](#the-machine).
 - [ ] Which small repo goes first?
-- [ ] What is the monthly cap on model spending?
+- [x] What is the monthly cap on model spending? None: the Pro subscription’s usage limits are the cap.
 - [ ] Should every new package ask first, or only ones that ship to users?
 - [ ] Which network grants does a job get by default? `gitea` always; should `model` be default too?
 - [ ] How does the owner answer questions away from home, when nothing is reachable from the public internet: a private network such as Tailscale or WireGuard, or replies by email?

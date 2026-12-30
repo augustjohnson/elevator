@@ -1,0 +1,9 @@
+# Installed to /srv/elevator/jobs.toml by host/setup.sh if it's missing, then
+# edited on the machine only. Which network grants each job gets, by name from
+# /opt/elevator/network.toml. A job is one worker VM with the same name.
+# `gitea` is always granted. A job not listed here gets nothing else.
+#
+# After editing: sudo /opt/elevator/bin/elevator-grants
+#
+# [fence-test]
+# network = ["model", "python-packages"]
