@@ -1,6 +1,8 @@
 # Operations
 
-All commands run on the machine from `/opt/elevator` with sudo.
+All commands run on the machine from `/opt/elevator` with sudo, including
+`docker`: the owner's account isn't in the `docker` group, which would be
+the same as root.
 
 ## Setup
 
@@ -57,16 +59,16 @@ Registration is off, so accounts are made from the command line. The owner
 gets a random password to change at first sign-in:
 
 ```
-docker exec -it gitea gitea admin user create --admin --username august \
+sudo docker exec -it gitea gitea admin user create --admin --username august \
   --email you@example.com --random-password
 ```
 
 The worker account never signs in to the website; it pushes with a token:
 
 ```
-docker exec -it gitea gitea admin user create --username worker \
+sudo docker exec -it gitea gitea admin user create --username worker \
   --email worker@elevator.lan --random-password --must-change-password=false
-docker exec -it gitea gitea admin user generate-access-token --username worker \
+sudo docker exec -it gitea gitea admin user generate-access-token --username worker \
   --token-name worker --scopes write:repository
 ```
 
@@ -95,6 +97,7 @@ token when asked for a password:
 ```
 git -c credential.helper= clone http://worker@elevator.lan:3000/august/scratch.git
 cd scratch
+git config user.name worker && git config user.email worker@elevator.lan
 git commit --allow-empty -m "worker test"
 git push origin main
 ```
