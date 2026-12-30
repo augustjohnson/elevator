@@ -108,7 +108,7 @@ Each step ends with a test. Don’t start the next one until it passes.
 
 1. **Prepare the machine.** Install Ubuntu Server LTS, turn on virtualization and power-on after an outage, add an SSH key, and set a fixed local address. *Done Dec 30, 2026.*
    - Test: `/dev/kvm` exists and `kvm_amd` is loaded, and nothing is reachable from the public internet.
-2. **Set up Gitea.** Add a separate worker account and protect `main`.
+2. **Set up Gitea.** Add a separate worker account and protect `main`. *Done Dec 30, 2026.*
    - Test: the worker account tries to push to `main` and is refused.
 3. **Set up the worker machine.** Run Claude Code and the test runner inside it.
    - Test: it opens a pull request with check results, and it can’t reach other devices at home.
