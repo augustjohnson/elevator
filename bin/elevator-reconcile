@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Hourly (from /etc/cron.d/elevator): pull this repo, keep the host files it
+# owns in sync, and move every service to its newest image.
+#
+# A failed pull is not fatal: the machine keeps running what it has.
+set -uo pipefail
+
+REPO=${ELEVATOR_REPO:-/opt/elevator}
+DATA=${ELEVATOR_DATA:-/srv/elevator}
+KEEP=${ELEVATOR_KEEP_SNAPSHOTS:-10}
+log() { echo "elevator-reconcile: $*"; }
+
+cd "$REPO" || { log "ERROR: no repo at $REPO"; exit 1; }
+
+if ! git pull --ff-only --quiet; then
+  log "WARN: git pull failed; continuing with the current checkout"
+fi
+
+# Installed as copies, not symlinks, because cron and apt are picky about
+# file ownership. Only rewritten when the repo copy changes.
+sync_file() {
+  if ! cmp -s "$1" "$2"; then
+    install -m 0644 "$1" "$2" && log "updated $2"
+  fi
+}
+sync_file host/cron.d/elevator /etc/cron.d/elevator
+sync_file host/apt/20auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
+sync_file host/apt/52unattended-upgrades-local /etc/apt/apt.conf.d/52unattended-upgrades-local
+
+if [[ ! -f .env ]]; then
+  log "ERROR: $REPO/.env is missing; run host/setup.sh"
+  exit 1
+fi
+
+if ! docker compose pull --quiet; then
+  log "WARN: image pull failed; keeping the current images"
+fi
+
+# A new Gitea migrates its database on start, and there's no going back.
+# Snapshot its data first, with Gitea stopped so SQLite is consistent.
+running=$(docker inspect -f '{{.Image}}' gitea 2>/dev/null || true)
+wanted=$(docker image inspect -f '{{.Id}}' "$(docker compose config --images gitea)" 2>/dev/null || true)
+if [[ -n $running && -n $wanted && $running != "$wanted" ]]; then
+  mkdir -p "$DATA/snapshots"
+  snap="$DATA/snapshots/gitea-$(date +%F-%H%M).tar.gz"
+  log "gitea: new image; snapshotting to $snap"
+  docker compose stop gitea
+  if ! tar -czf "$snap" -C "$DATA" gitea; then
+    log "ERROR: gitea snapshot failed; staying on the current image"
+    rm -f "$snap"
+    docker compose start gitea
+    exit 1
+  fi
+  ls -1t "$DATA"/snapshots/gitea-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
+fi
+
+docker compose up -d --remove-orphans --quiet-pull
+
+# Say so if Gitea doesn't come back, usually a failed migration.
+for _ in {1..30}; do
+  curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && exit 0
+  sleep 2
+done
+log "ERROR: gitea isn't healthy; see docker logs gitea, and restore steps in docs/operations.md"
+exit 1

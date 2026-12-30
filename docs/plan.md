@@ -34,6 +34,7 @@ August has settled these. Implementation should not reopen them.
 - It is mostly for software projects.
 - It runs on a spare AMD machine with Ubuntu Server.
 - SSH accepts passwords as well as keys. The machine is reachable only from the home network.
+- Everything updates itself to the newest version: Ubuntu daily, Gitea and other services within the hour. Data is snapshotted before each service update.
 - Versions are plain numbers, with no codenames.
 
 ## The machine

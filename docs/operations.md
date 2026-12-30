@@ -1,0 +1,103 @@
+# Operations
+
+All commands run on the machine from `/opt/elevator` with sudo.
+
+## Setup
+
+```
+sudo git clone https://github.com/augustjohnson/elevator.git /opt/elevator
+sudo /opt/elevator/host/setup.sh
+```
+
+This installs Docker from the Ubuntu archive, generates `.env`, installs the
+hourly cron job and starts Gitea at http://elevator.lan:3000.
+
+## Looking at things
+
+| What | Command |
+|---|---|
+| Is everything up? | `docker compose ps` |
+| Reconcile and update log | `journalctl -t elevator` |
+| Gitea log | `docker logs -f gitea` |
+| Gitea version | `docker exec gitea gitea --version` |
+| Snapshots before updates | `ls -lh /srv/elevator/snapshots` |
+
+## Updates
+
+Everything moves to its newest version on its own:
+
+- **Gitea:** `bin/elevator-reconcile` runs every hour at :23. It pulls the
+  `latest-rootless` image, and if it's new, stops Gitea, snapshots
+  `/srv/elevator/gitea` to `/srv/elevator/snapshots/` (the last 10 are kept),
+  and starts the new version. A new version migrates the database on start
+  and can't be rolled back except from a snapshot.
+- **Ubuntu and Docker:** unattended-upgrades installs security and regular
+  updates daily and reboots at 04:00 when one needs it.
+- **This repo's config:** the same hourly run does `git pull --ff-only`, so a
+  merged change reaches the machine within the hour. Run it now with
+  `sudo bin/elevator-reconcile`.
+
+If Gitea doesn't come back after an update, the log says `gitea isn't
+healthy`. Restore the snapshot from just before:
+
+```
+docker compose stop gitea
+mv /srv/elevator/gitea /srv/elevator/gitea.broken
+tar -xzf /srv/elevator/snapshots/gitea-2026-12-30-1123.tar.gz -C /srv/elevator
+```
+
+Then, so the next run doesn't upgrade again straight away, change the image
+in `compose.yaml` to the last good version (say `gitea/gitea:29.0.0-rootless`),
+push, and run `sudo bin/elevator-reconcile`. Put `latest-rootless` back once
+a fixed release is out.
+
+## Gitea accounts
+
+Registration is off, so accounts are made from the command line. The owner
+gets a random password to change at first sign-in:
+
+```
+docker exec -it gitea gitea admin user create --admin --username august \
+  --email you@example.com --random-password
+```
+
+The worker account never signs in to the website; it pushes with a token:
+
+```
+docker exec -it gitea gitea admin user create --username worker \
+  --email worker@elevator.lan --random-password --must-change-password=false
+docker exec -it gitea gitea admin user generate-access-token --username worker \
+  --token-name worker --scopes write:repository
+```
+
+Keep the token somewhere safe: it's shown once. Then, as the owner, open
+Site Administration → User Accounts → worker → Edit, and tick **Restricted**,
+so the worker sees only repos it's added to.
+
+## Protecting `main`
+
+For each repo the worker can reach, in the repo's Settings → Branches, add a
+rule for `main`:
+
+- **Push:** Enable Push, whitelist only the owner
+- **Merge:** whitelist only the owner
+- **Required approvals:** 1, approvals from the owner only
+- **Dismiss stale approvals:** on
+
+Then add the worker under Settings → Collaborators with **Write** access.
+
+## Checking it (step 2)
+
+Make a repo `scratch` as the owner with a README, protect `main` as above,
+and add the worker. From another machine, clone as the worker, entering the
+token when asked for a password:
+
+```
+git -c credential.helper= clone http://worker@elevator.lan:3000/august/scratch.git
+cd scratch
+git commit --allow-empty -m "worker test"
+git push origin main
+```
+
+The push must be refused because `main` is protected. Pushing the same commit
+to a branch (`git push origin HEAD:worker-test`) must work.
