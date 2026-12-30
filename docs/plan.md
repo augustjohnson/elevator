@@ -33,7 +33,22 @@ August has settled these. Implementation should not reopen them.
 - The five parts are named Goal, Context, Budget, Permission and Evidence.
 - It is mostly for software projects.
 - It runs on a spare AMD machine with Ubuntu Server.
+- SSH accepts passwords as well as keys. The machine is reachable only from the home network.
 - Versions are plain numbers, with no codenames.
+
+## The machine
+
+| Part | Details |
+| --- | --- |
+| Board | Gigabyte B450M DS3H WIFI, BIOS F64 |
+| CPU | AMD Ryzen 5 5600G, 6 cores, 12 threads |
+| Memory | 6.6 GB usable after graphics, probably 8 GB installed; tight once a worker VM runs |
+| Disk | 466 GB SSD; the root volume uses 98 GB, the rest is unallocated |
+| OS | Ubuntu Server 26.04 LTS |
+| BIOS | SVM Mode on, AC BACK set to Always On, ErP off |
+| Network | Wired, with a static lease and DNS name on the OpenWrt router |
+
+The router rejects everything inbound from the internet, on IPv4 and IPv6, with no port forwards. The machine runs no firewall of its own. Devices on the home network can all reach each other, so a worker's isolation must come from the machine, not the router.
 
 ## Decided from Claude’s recommendations
 
@@ -90,8 +105,8 @@ Copy each log entry to a second machine that the app can add to but not change.
 
 Each step ends with a test. Don’t start the next one until it passes.
 
-1. **Prepare the machine.** Install Ubuntu Server LTS, turn on virtualization, use SSH keys only, and set a fixed local address.
-   - Test: `kvm-ok` passes, and nothing is reachable from the public internet.
+1. **Prepare the machine.** Install Ubuntu Server LTS, turn on virtualization and power-on after an outage, add an SSH key, and set a fixed local address. *Done Dec 30, 2026.*
+   - Test: `/dev/kvm` exists and `kvm_amd` is loaded, and nothing is reachable from the public internet.
 2. **Set up Gitea.** Add a separate worker account and protect `main`.
    - Test: the worker account tries to push to `main` and is refused.
 3. **Set up the worker machine.** Run Claude Code and the test runner inside it.
@@ -117,7 +132,7 @@ Each step ends with a test. Don’t start the next one until it passes.
 
 ## Open questions
 
-- [ ] What are the machine’s CPU, memory and disk?
+- [x] What are the machine’s CPU, memory and disk? See [The machine](#the-machine).
 - [ ] Which small repo goes first?
 - [ ] What is the monthly cap on model spending?
 - [ ] Should every new package ask first, or only ones that ship to users?
