@@ -1,0 +1,15 @@
+# Installed to /etc/logrotate.d/elevator-router by bin/elevator-reconcile.
+# The router's log, rotated daily and kept 30 days.
+/var/log/router/router.log {
+	su syslog adm
+	daily
+	rotate 30
+	dateext
+	compress
+	delaycompress
+	missingok
+	notifempty
+	postrotate
+		/usr/lib/rsyslog/rsyslog-rotate
+	endscript
+}
