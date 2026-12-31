@@ -28,8 +28,10 @@ services:
       # No Gravatar, CDNs or version checks: Gitea doesn't call out on its own.
       GITEA__server__OFFLINE_MODE: "true"
       GITEA__cron_0X2E_update_checker__ENABLED: "false"
-      # Webhooks may go to the app, inside Docker's network, and nowhere else.
-      GITEA__webhook__ALLOWED_HOST_LIST: app
+      # Webhooks may go to the app and nowhere else. Gitea wants a private
+      # address allowed by IP too, hence the app's fixed address below.
+      GITEA__webhook__ALLOWED_HOST_LIST: app,172.30.0.10/32
+    networks: [services]
     # Caddy is Gitea's front door on 3000; Gitea itself listens locally only.
     ports:
       - "127.0.0.1:3001:3000"
@@ -50,6 +52,9 @@ services:
       DJANGO_DB: /data/db.sqlite3
       GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
       TZ: ${TZ:-UTC}
+    networks:
+      services:
+        ipv4_address: 172.30.0.10
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -84,3 +89,11 @@ services:
     volumes:
       - /srv/elevator/squid/etc:/etc/squid:ro
     logging: *logging
+
+# Gitea and the app, with a fixed subnet so the app keeps one address that
+# Gitea's webhook allow list names. Caddy and Squid use the host's network.
+networks:
+  services:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
