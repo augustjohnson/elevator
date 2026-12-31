@@ -203,6 +203,14 @@ log server** to this machine's address, port `514`, protocol UDP.
 | Watch it arrive | `tail -f /var/log/router/router.log` |
 | Older days | `ls /var/log/router/` |
 
+### Bandwidth per device
+
+The router's firewall counts bytes per LAN address, and every 5 minutes
+`bin/elevator-router-counters` reads the counters with a key the router lets
+run nothing but its counter script. Readings go to
+`/var/log/router/net/YYYY-MM-DD.jsonl`, kept 30 days. Setting up the router
+side is in `router/README.md`. Its log line is in `journalctl -t elevator`.
+
 The log isn't in the nightly backup. Agents never see it: it's mounted only
 in `router-jobs`, read-only.
 

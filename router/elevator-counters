@@ -1,0 +1,15 @@
+#!/bin/sh
+# Installed on the router as /usr/libexec/elevator-counters (see
+# router/README.md). The only command elevator's key may run. Prints, in
+# sections: the time, the per-address byte counters, the neighbour table
+# (address to MAC) and the DHCP leases (MAC to name). Changes nothing.
+echo "## time"
+date +%s
+for set in up4 down4 up6 down6; do
+	echo "## $set"
+	nft list set inet fw4 "elevator_$set" 2>&1
+done
+echo "## neigh"
+ip neigh show 2>&1
+echo "## leases"
+cat /tmp/dhcp.leases 2>&1

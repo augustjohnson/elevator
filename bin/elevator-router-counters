@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Every 5 minutes (from /etc/cron.d/elevator): save the router's per-address
+byte counters, for the bandwidth part of the router report.
+
+Runs the router's counter script with a key the router allows to run nothing
+else (router/README.md), and appends one JSON line per reading to
+/var/log/router/net/YYYY-MM-DD.jsonl:
+
+  {"time": 1798723904, "up": {address: bytes}, "down": {address: bytes},
+   "mac": {address: mac}, "name": {mac: name}}
+
+Counters restart when the router's firewall reloads; the report allows for
+that. Files older than 30 days are removed. The router is the default gateway.
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+OUT = Path(os.environ.get("ELEVATOR_ROUTER_NET", "/var/log/router/net"))
+KEY = os.environ.get("ELEVATOR_ROUTER_KEY", "/root/.ssh/elevator-router")
+KEEP_DAYS = 30
+ADM_GID = 4
+
+COUNTER = re.compile(r"([0-9a-fA-F:.]+) counter packets \d+ bytes (\d+)")
+NEIGH = re.compile(r"^(\S+) dev \S+ lladdr ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", re.M)
+
+
+def log(msg):
+    print(f"elevator-router-counters: {msg}", flush=True)
+
+
+def router():
+    out = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True).stdout
+    m = re.search(r"default via (\S+)", out)
+    return m[1] if m else None
+
+
+def sections(text):
+    parts, name = {}, None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            name = line[3:].strip()
+            parts[name] = []
+        elif name:
+            parts[name].append(line)
+    return {k: "\n".join(v) for k, v in parts.items()}
+
+
+def reading(text):
+    s = sections(text)
+    if "up4" not in s or "down4" not in s:
+        raise ValueError("no counters in the router's answer")
+    up, down = {}, {}
+    for direction, into in (("up", up), ("down", down)):
+        for family in ("4", "6"):
+            for addr, count in COUNTER.findall(s.get(direction + family, "")):
+                into[addr] = int(count)
+    macs = {addr: mac for addr, mac in NEIGH.findall(s.get("neigh", ""))}
+    names = {}
+    for line in s.get("leases", "").splitlines():
+        f = line.split()
+        if len(f) >= 4:
+            macs.setdefault(f[2], f[1])
+            if f[3] != "*":
+                names[f[1]] = f[3]
+    return {"time": int(time.time()), "up": up, "down": down, "mac": macs, "name": names}
+
+
+def main():
+    host = router()
+    if not host:
+        log("ERROR: no default gateway")
+        return 1
+    r = subprocess.run(
+        ["ssh", "-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+         "-o", "LogLevel=ERROR", f"root@{host}"],
+        capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        log(f"ERROR: couldn't read the router's counters: {r.stderr.strip()}")
+        return 1
+    try:
+        line = json.dumps(reading(r.stdout), sort_keys=True)
+    except ValueError as e:
+        log(f"ERROR: {e}")
+        return 1
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    os.chown(OUT, 0, ADM_GID)
+    OUT.chmod(0o750)
+    path = OUT / f"{dt.date.today():%Y-%m-%d}.jsonl"
+    new = not path.exists()
+    with open(path, "a") as f:
+        f.write(line + "\n")
+    if new:
+        os.chown(path, 0, ADM_GID)
+        path.chmod(0o640)
+
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for old in OUT.glob("*.jsonl"):
+        if old.stat().st_mtime < cutoff:
+            old.unlink()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
