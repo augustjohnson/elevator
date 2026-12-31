@@ -160,12 +160,16 @@
 </svg>
 </div>
 
-<h2>Jobs and their network grants</h2>
-<p class="muted">Every job reaches Gitea. Anything else is a named grant, given in the <a href="/admin/core/job/">admin</a>.</p>
+<h2>Jobs and what they can reach</h2>
+<p class="muted">Each job is a worker VM or container behind the fence. Every job reaches Gitea; anything else is a
+  named network grant, given in the <a href="/admin/core/job/">admin</a>, and reached only through Squid or the model proxy.</p>
+<div class="diagram"><svg id="jobs-diagram" viewBox="0 0 960 200" role="img" aria-label="Jobs and their network grants"></svg></div>
+<details class="small"><summary class="muted">In words</summary>
 <ul class="jobs" data-jobs>
-{% for j in ind.jobs %}<li><strong>{{ j.name }}</strong>: {% if j.network %}{{ j.network|join:", " }}{% else %}<span class="muted">Gitea only</span>{% endif %}</li>
+{% for j in ind.jobs %}<li><strong>{{ j.name }}</strong>: Gitea{% for n in j.network %}, {{ n }}{% endfor %}</li>
 {% empty %}<li class="muted">No jobs.</li>{% endfor %}
-</ul>
+</ul></details>
+{{ ind|json_script:"overview-data" }}
 
 <p class="muted small"><span class="dot st-attention"></span>needs you · <span class="dot st-bad"></span>something's wrong ·
   <span class="dot st-ok"></span>fine · <span class="dot st-idle"></span>quiet.
@@ -194,11 +198,69 @@
       const li = document.createElement("li");
       const b = document.createElement("strong");
       b.textContent = j.name;
-      li.append(b, ": ");
-      if (j.network.length) li.append(j.network.join(", "));
-      else { const s = document.createElement("span"); s.className = "muted"; s.textContent = "Gitea only"; li.append(s); }
+      li.append(b, ": " + ["Gitea", ...j.network].join(", "));
       return li;
     }));
+    drawJobs(d);
+  }
+
+  // Jobs on the left, every network grant name in the middle, where each
+  // leads on the right; a line for each grant a job holds.
+  const NS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, text) {
+    const e = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function drawJobs(d) {
+    const svg = document.getElementById("jobs-diagram");
+    const names = Object.keys(d.names);
+    const jobH = 84, jobGap = 14, nameH = 40, nameGap = 14, top = 34;
+    const jobY = (i) => top + i * (jobH + jobGap);
+    const nameY = (i) => top + i * (nameH + nameGap);
+    const height = Math.max(jobY(d.jobs.length), nameY(names.length)) + 16;
+    svg.setAttribute("viewBox", `0 0 960 ${height}`);
+    const parts = [
+      el("text", { x: 8, y: 20, class: "g" }, "Jobs"),
+      el("text", { x: 380, y: 20, class: "g" }, "Network grants"),
+      el("text", { x: 600, y: 20, class: "g" }, "Where it leads"),
+    ];
+    const edges = el("g", { class: "edges" });
+    parts.push(edges);
+    names.forEach((n, i) => {
+      const used = n === "gitea" || d.jobs.some((j) => j.network.includes(n));
+      const g = el("g", { class: `node pill${used ? "" : " unused"}` });
+      g.append(el("rect", { x: 380, y: nameY(i), width: 190, height: nameH, rx: 20 }),
+               el("text", { x: 475, y: nameY(i) + 25, class: "t" }, n));
+      parts.push(g);
+      const leads = d.names[n].leads || d.names[n].description || "";
+      parts.push(el("text", { x: 600, y: nameY(i) + 25, class: "lead" }, leads.length > 52 ? leads.slice(0, 51) + "…" : leads));
+    });
+    d.jobs.forEach((j, i) => {
+      const y = jobY(i);
+      const g = el("g", { class: "node" });
+      g.append(el("rect", { x: 8, y, width: 240, height: jobH, rx: 10 }),
+               el("text", { x: 128, y: y + 26, class: "t" }, j.name));
+      if (j.status) {
+        g.append(el("circle", { cx: 30, cy: y + 48, r: 5, class: `st-${j.status.state}` }),
+                 el("text", { x: 136, y: y + 52, class: "live" }, j.status.text));
+      } else {
+        g.append(el("text", { x: 128, y: y + 52, class: "s" }, j.network.length ? `${j.network.length + 1} grants` : "Gitea only"));
+      }
+      const ending = Object.entries(j.until).map(([n, when]) => `${n} until ${when}`).join("; ");
+      if (ending) g.append(el("text", { x: 128, y: y + 72, class: "s" }, ending.length > 38 ? ending.slice(0, 37) + "…" : ending));
+      parts.push(g);
+      ["gitea", ...j.network].forEach((n) => {
+        const k = names.indexOf(n);
+        if (k < 0) return;
+        const y1 = y + jobH / 2, y2 = nameY(k) + nameH / 2;
+        const path = el("path", { d: `M248,${y1} C314,${y1} 314,${y2} 380,${y2}`, class: n === "gitea" ? "always" : "granted" });
+        edges.append(path);
+      });
+    });
+    if (!d.jobs.length) parts.push(el("text", { x: 128, y: 70, class: "s" }, "No jobs yet"));
+    svg.replaceChildren(...parts);
   }
   async function refresh() {
     try {
@@ -206,6 +268,7 @@
       if (r.ok) apply(await r.json());
     } catch (e) { /* keep the last values; try again next time */ }
   }
+  drawJobs(JSON.parse(document.getElementById("overview-data").textContent));
   setInterval(refresh, 10000);
 })();
 </script>

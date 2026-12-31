@@ -689,4 +689,26 @@ class Overview(TestCase):
         self.assertIn('data-v="waiting.count">1<', page)
         self.assertIn("1</span> waiting on you", page)
         self.assertIn("router-jobs", page)
-        self.assertEqual(page.count("<svg"), 3)
+        self.assertEqual(page.count("<svg"), 4)
+        self.assertIn('id="overview-data"', page)
+
+    def test_jobs_with_their_grants_status_and_expiry(self):
+        NAMES.write_text(json.dumps({"gitea": {"description": "", "hosts": []},
+                                     "model": {"description": "Inference", "hosts": []},
+                                     "python-packages": {"description": "PyPI", "hosts": ["pypi.org"]}}))
+        self.addCleanup(NAMES.write_text, json.dumps({"gitea": "", "model": "Inference", "python-packages": "PyPI"}))
+        worker = Job.objects.create(name="worker", actor="august")
+        reporter = Job.objects.create(name="router-jobs", actor="august")
+        Grant.objects.create(job=worker, target="model", actor="august")
+        Grant.objects.create(job=reporter, target="python-packages", actor="august",
+                             expires=timezone.now() + dt.timedelta(hours=2))
+        Report.objects.create(job="router-jobs", actor="router-jobs", name="router-daily", body="x")
+        d = self.json()
+        jobs = {j["name"]: j for j in d["jobs"]}
+        self.assertEqual(jobs["worker"]["network"], ["model"])
+        self.assertEqual(jobs["worker"]["status"]["state"], "bad")
+        self.assertEqual(jobs["router-jobs"]["status"]["state"], "ok")
+        self.assertIn("python-packages", jobs["router-jobs"]["until"])
+        self.assertEqual(list(d["names"]), ["gitea", "model", "python-packages"])
+        self.assertEqual(d["names"]["python-packages"]["leads"], "pypi.org")
+        self.assertEqual(d["names"]["model"]["leads"], "Anthropic, through the model proxy")

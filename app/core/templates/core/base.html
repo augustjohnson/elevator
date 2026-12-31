@@ -40,6 +40,11 @@
   .dot.st-ok { background: var(--ok); } .dot.st-attention { background: var(--attention); }
   .dot.st-bad { background: var(--bad); } .dot.st-idle { background: var(--idle); }
   ul.jobs { padding-left: 1.2rem; }
+  .diagram .pill rect { fill: var(--card); stroke: var(--link); }
+  .diagram .pill.unused rect { stroke: var(--line); } .diagram .pill.unused text { fill: var(--muted); }
+  .diagram .edges path.granted { stroke: var(--link); stroke-width: 2; }
+  .diagram .edges path.always { stroke: var(--idle); stroke-dasharray: 4 3; }
+  .diagram .lead { font-size: 12px; fill: var(--muted); }
   section.pull { border-bottom: 1px solid var(--line); padding: .5rem 0 1rem; } section.pull h2 { font-size: 1.1rem; margin-bottom: .2rem; }
   form.newtask { display: grid; gap: .5rem; max-width: 40rem; margin-bottom: 1.5rem; } form.newtask label { display: grid; } textarea, input { font: inherit; }
   form { display: inline; } button { font: inherit; padding: .3rem .8rem; margin-right: .4rem; cursor: pointer; } button.secondary { opacity: .6; }

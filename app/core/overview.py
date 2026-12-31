@@ -8,7 +8,10 @@ import time
 
 from django.utils import timezone
 
+from django.conf import settings
+
 from . import giteaapi, merging
+from .grants import network_info
 from .models import Evidence, Grant, Heartbeat, Job, LogEntry, Question, Report, Task
 
 RUNNER_LATE_SECONDS = 60
@@ -87,6 +90,42 @@ def indicators():
         "gitea": {"state": state(p["error"] is None), "last_event": ago(gitea_event.created if gitea_event else None)},
         "report": {"state": state(report_ok), "last": ago(report.created if report else None),
                    "id": report.pk if report else None},
-        "jobs": [{"name": j.name, "network": sorted(g.target for g in j.grants.all() if g.action == Grant.Action.REACH)}
-                 for j in Job.objects.prefetch_related("grants")],
+        "jobs": jobs(runner, runner_ok),
+        "names": names(),
     }
+
+
+def names():
+    """Every network grant name, and where it leads."""
+    info = network_info()
+    out = {}
+    for name in sorted(set(info) | {"gitea"}, key=lambda n: (n != "gitea", n)):
+        hosts = info.get(name, {}).get("hosts", [])
+        leads = {"gitea": "Gitea, on this machine", "model": "Anthropic, through the model proxy"}.get(
+            name, ", ".join(hosts) or "")
+        out[name] = {"leads": leads, "description": info.get(name, {}).get("description", "")}
+    return out
+
+
+def jobs(runner, runner_ok):
+    """Each job, its network grants (with when they end), and its status
+    where the app can tell: the runner's heartbeat for the task worker, the
+    last report for a job that sends them."""
+    now = timezone.now()
+    out = []
+    for j in Job.objects.prefetch_related("grants"):
+        grants = sorted((g for g in j.grants.all() if g.action == Grant.Action.REACH), key=lambda g: g.target)
+        status = None
+        if j.name == settings.TASK_WORKER:
+            status = {"state": "ok" if runner_ok else "bad", "text": f"runner {ago(runner.seen if runner else None)}"}
+        else:
+            last = Report.objects.filter(job=j.name).order_by("-created").first()
+            if last:
+                ok = (now - last.created).total_seconds() < REPORT_LATE_HOURS * 3600
+                status = {"state": "ok" if ok else "bad", "text": f"report {ago(last.created)}"}
+        out.append({
+            "name": j.name, "description": j.description, "status": status,
+            "network": [g.target for g in grants],
+            "until": {g.target: timezone.localtime(g.expires).strftime("%-d %b %H:%M") for g in grants if g.expires},
+        })
+    return out

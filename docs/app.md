@@ -31,11 +31,12 @@ SQL. A test fails if a later migration loses the triggers.
 
 ## The overview
 
-The home page, http://elevator.lan/, explains the system in three diagrams (a
-task from start to finish, the machine, and the daily router report) with
-live indicators on them: tasks waiting on the owner, pull requests to grant,
+The home page, http://elevator.lan/, explains the system in four diagrams (a
+task from start to finish, the machine, the daily router report, and jobs
+with what they can reach) with live indicators on them: tasks waiting on the owner, pull requests to grant,
 checks, whether the runner, Gitea and the router report are on time, and each
-job's network grants. `core/overview.py` works them out from what the app
+job's network grants with when they end. The jobs diagram is drawn from the
+live data, so a job or grant given in the admin appears within 10 seconds. `core/overview.py` works them out from what the app
 knows (the runner's heartbeat as it asks for work, Gitea's events and API,
 reports), and the page refreshes them from `/overview.json` every 10 seconds.
 Red means it needs the owner, amber that something's wrong.
