@@ -7,8 +7,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
-# elevator.lan for the home network, and the workers' gateway for the API.
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "elevator.lan,10.77.0.1,localhost,127.0.0.1").split(",")
+# elevator.lan for the home network, the workers' gateway for the API, and
+# app for Gitea's webhooks inside Docker's network.
+ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "elevator.lan,10.77.0.1,app,localhost,127.0.0.1").split(",")
 CSRF_TRUSTED_ORIGINS = [f"http://{host}" for host in ALLOWED_HOSTS]
 
 INSTALLED_APPS = [
@@ -86,3 +87,7 @@ LOGIN_URL = "/admin/login/"
 JOB_TOKENS = os.environ.get("DJANGO_JOB_TOKENS", "/data/job-tokens.json")
 # The most a report may hold.
 MAX_REPORT_BYTES = 1_000_000
+
+# Gitea signs its webhooks with this; see core/gitea.py.
+GITEA_WEBHOOK_SECRET = os.environ.get("GITEA_WEBHOOK_SECRET", "")
+MAX_WEBHOOK_BYTES = 5_000_000

@@ -313,6 +313,29 @@ curl -fsS -H "Authorization: Bearer $ELEVATOR_TOKEN" -H "Content-Type: applicati
 Reports are shown at http://elevator.lan/reports/, with all HTML in them
 escaped, since they can carry text from the network.
 
+### Gitea's webhooks
+
+One system webhook sends every event in every repo to the app, inside
+Docker's network, at `http://app:8000/api/gitea`. Gitea may send webhooks to
+that host and no other (`GITEA__webhook__ALLOWED_HOST_LIST`). Each delivery
+is signed with `GITEA_WEBHOOK_SECRET` from `.env`, which the reconcile
+generates; the app refuses anything unsigned or wrongly signed, and ignores
+a delivery it has already seen.
+
+The app logs every event (`gitea.push`, `gitea.pull_request.opened`, ...)
+under who did it, and turns check results into evidence for the exact commit
+they ran on, stale once the code at that commit changes.
+
+Set it up once, in Gitea as the owner: **Site Administration → Integrations →
+Webhooks → System Webhooks → Add Webhook → Gitea**, with
+
+- **Target URL:** `http://app:8000/api/gitea`, **POST**, **application/json**
+- **Secret:** the value of `sudo grep ^GITEA_WEBHOOK_SECRET= /opt/elevator/.env | cut -d= -f2-`
+- **Trigger on:** All events, **Active** ticked
+
+**Test Delivery** on the webhook's page should show a green tick, and a
+`gitea.push` entry in the app's log.
+
 ## Gitea accounts
 
 Registration is off, so accounts are made from the command line. The owner

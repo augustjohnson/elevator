@@ -55,12 +55,15 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
-# The app's secret key, generated once. Changing it signs everyone out.
-if ! grep -q '^DJANGO_SECRET_KEY=.' .env; then
-  sed -i '/^DJANGO_SECRET_KEY=/d' .env
-  echo "DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" >> .env
-  log "generated DJANGO_SECRET_KEY in .env"
-fi
+# The app's secrets, generated once: its secret key (changing it signs
+# everyone out), and the secret Gitea signs its webhooks with.
+for name in DJANGO_SECRET_KEY GITEA_WEBHOOK_SECRET; do
+  if ! grep -q "^$name=." .env; then
+    sed -i "/^$name=/d" .env
+    echo "$name=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" >> .env
+    log "generated $name in .env"
+  fi
+done
 # The machine's time zone, for the app's dates and times.
 tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 if [[ -n $tz ]] && ! grep -qx "TZ=$tz" .env; then
