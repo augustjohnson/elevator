@@ -61,8 +61,9 @@ Red means it needs the owner, amber that something's wrong.
    and passing evidence for the commit, and asks Gitea to merge only if the
    head is still that commit. A grant covers one merge; a new commit needs a
    new grant (step 6's test).
-6. **Sessions and questions.** *Done.* The owner starts a task at
-   `/tasks/`. The runner in `worker` (`worker/runner.py`) claims it and runs
+6. **Sessions and questions.** *Done.* The owner starts a task from its
+   repo at `/tasks/`, which lists the Gitea repos the app's account can see,
+   each with its tasks. The runner in `worker` (`worker/runner.py`) claims it and runs
    a Claude Code session with the Agent SDK on a fresh clone, with the house
    rules (`core/tasks.py`) allowed from the start. A session pauses by ending
    its turn: after asking the owner (the `ask_owner` tool), or when an action

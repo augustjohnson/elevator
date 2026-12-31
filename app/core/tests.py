@@ -660,6 +660,30 @@ class Sessions(TestCase):
         self.client.force_login(User.objects.create_user("someone", password="x"))
         self.assertEqual(self.client.get("/tasks/").status_code, 302)
 
+    def tasks_page(self, repos=None, error=None):
+        self.client.force_login(self.owner)
+        found = [{"full_name": r, "html_url": f"http://elevator.lan:3000/{r}", "description": ""} for r in repos or []]
+        with mock.patch.object(giteaapi, "repos", return_value=found, side_effect=error):
+            return self.client.get("/tasks/")
+
+    def test_the_tasks_page_lists_repos_with_their_tasks(self):
+        page = self.tasks_page(["august/listen", "august/scratch"])
+        repos = [r["name"] for r in page.context["repos"]]
+        self.assertEqual(repos, ["august/scratch", "august/listen"])
+        self.assertEqual(page.context["repos"][0]["tasks"], [self.task])
+        self.assertContains(page, 'name="repo" value="august/listen"')
+
+    def test_a_task_whose_repo_is_gone_still_shows(self):
+        page = self.tasks_page(["august/listen"])
+        gone = next(r for r in page.context["repos"] if r["name"] == "august/scratch")
+        self.assertTrue(gone["gone"])
+        self.assertNotContains(page, 'name="repo" value="august/scratch"')
+
+    def test_without_gitea_the_tasks_page_still_shows_tasks(self):
+        page = self.tasks_page(error=giteaapi.GiteaError("can't reach Gitea"))
+        self.assertContains(page, "Can't list repos: can&#x27;t reach Gitea")
+        self.assertContains(page, 'name="repo" value="august/scratch"')
+
 
 from . import overview as overview_logic
 from .models import Heartbeat
