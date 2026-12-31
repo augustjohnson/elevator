@@ -39,6 +39,7 @@ August has settled these. Implementation should not reopen them.
 - Network grants are enforced outside the worker. Its network reaches only Gitea and two proxies on the machine: one allows only the job’s granted hosts and logs every request, the other adds the model key, so the key never enters the worker.
 - LXD runs the worker virtual machines. The agent and the checks that judge its work run in separate ones, so the agent can’t tamper with the results.
 - The first job is a deterministic analysis of the router’s log: a scheduled workflow, not a session, so no model reads it and it never leaves the house. The router sends its log to the machine, which accepts it only from the router. The workflow runs in its own LXD container, `router-jobs`, whose runner serves only the `router-analysis` repo and sees the log as a read-only mount. Agents never read the router’s log: `worker` isn’t a collaborator on that repo, and the log is mounted nowhere else.
+- Repos live in the Gitea organization `default`. By default the worker may push to, merge into and create its repos, and the app’s account may read them. A gated repo protects its default branch, and only the app merges there, with the owner’s grant for that exact commit. `router-analysis` stays outside the organization. Gitea is never exposed to the internet.
 - Inference uses the owner’s Claude Pro subscription, through Claude Code. The model proxy holds the subscription token. Workers share its usage limits with the owner’s own use, and there is no per-request cost to cap.
 - Versions are plain numbers, with no codenames.
 
@@ -82,9 +83,10 @@ A grant is one sentence with four parts: *this task* may *push code* to *the rec
 | --- | --- | --- |
 | Read the task’s repo | Add a package | Change its own grants |
 | Edit its own copy | Reach a new website | Edit or delete the log |
-| Run tests | Merge or deploy | Read stored credentials |
+| Run tests | Deploy | Read stored credentials |
 | Save notes | Delete data |  |
 | Push to its own branch | Change the checks |  |
+| Merge in an open repo | Merge in a gated repo |  |
 
 1. No matching grant means no.
 2. The owner can answer a question with no, once, or for this task.
@@ -143,7 +145,7 @@ An agent never runs as a workflow step: that would put it on the checks runner a
 
 ### Merging
 
-- Django’s account is the only one allowed to merge into a protected branch, and it merges only with a grant for that exact commit. Gitea enforces who; Django decides whether.
+- In an open repo the worker merges its own work. In a gated repo, Django’s account is the only one allowed to merge into the protected branch, and it merges only with a grant for that exact commit. Gitea enforces who; Django decides whether.
 - Changing the checks (workflows, tests, linter config, lockfiles) asks first in Django, and Gitea’s protected file patterns stop it happening any other way.
 - The owner keeps Gitea admin rights for emergencies. A merge outside Django still arrives as a webhook, and is logged as one.
 

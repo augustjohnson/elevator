@@ -648,6 +648,11 @@ class Sessions(TestCase):
         self.assertRedirects(r, f"/tasks/{new.pk}/")
         self.assertEqual(new.status, "queued")
 
+    def test_a_repo_copied_from_gitea_loses_its_spaces(self):
+        self.client.force_login(self.owner)
+        self.client.post("/tasks/", {"repo": "august / router-analysis", "goal": "Look at the report"})
+        self.assertEqual(Task.objects.get(goal="Look at the report").repo, "august/router-analysis")
+
     def test_the_task_page_shows_open_questions(self):
         self.next()
         self.call(f"tasks/{self.task.pk}/questions", {"question": "Which heading?", "options": ["Setup", "Install"]})
@@ -660,30 +665,47 @@ class Sessions(TestCase):
         self.client.force_login(User.objects.create_user("someone", password="x"))
         self.assertEqual(self.client.get("/tasks/").status_code, 302)
 
-    def tasks_page(self, repos=None, error=None):
+    def tasks_page(self, gated=(), owner_only=(), empty=(), down=False):
+        """The tasks page, with a fake Gitea holding default/listen and default/scratch."""
+        names = ["default/listen", "default/scratch"]
+        def call(method, path, data=None):
+            if down:
+                raise giteaapi.GiteaError("can't reach Gitea")
+            if path.startswith("/repos/search"):
+                return {"data": [{"full_name": n, "html_url": f"http://elevator.lan:3000/{n}", "description": "",
+                                  "default_branch": "main", "empty": n in empty} for n in names]}
+            name = path.removeprefix("/repos/").split("/branches/")[0]
+            return {"protected": name in gated + owner_only, "user_can_merge": name in gated}
         self.client.force_login(self.owner)
-        found = [{"full_name": r, "html_url": f"http://elevator.lan:3000/{r}", "description": ""} for r in repos or []]
-        with mock.patch.object(giteaapi, "repos", return_value=found, side_effect=error):
+        with mock.patch.object(giteaapi, "call", side_effect=call):
             return self.client.get("/tasks/")
 
     def test_the_tasks_page_lists_repos_with_their_tasks(self):
-        page = self.tasks_page(["august/listen", "august/scratch"])
-        repos = [r["name"] for r in page.context["repos"]]
-        self.assertEqual(repos, ["august/scratch", "august/listen"])
+        Task.objects.filter(pk=self.task.pk).update(repo="default/scratch")
+        page = self.tasks_page()
+        self.assertEqual([r["name"] for r in page.context["repos"]], ["default/scratch", "default/listen"])
         self.assertEqual(page.context["repos"][0]["tasks"], [self.task])
-        self.assertContains(page, 'name="repo" value="august/listen"')
+        self.assertContains(page, 'name="repo" value="default/listen"')
+
+    def test_the_tasks_page_says_who_merges(self):
+        page = self.tasks_page(gated=("default/scratch",), empty=("default/listen",))
+        merges = {r["name"]: r.get("merges") for r in page.context["repos"]}
+        self.assertEqual((merges["default/listen"], merges["default/scratch"]), ("worker", "app"))
+        self.assertContains(page, "Open: the worker merges into main.")
+        self.assertContains(page, "Gated: the app merges into main, with your grant.")
+        page = self.tasks_page(owner_only=("default/scratch",))
+        self.assertContains(page, "main is protected and only you merge there.")
 
     def test_a_task_whose_repo_is_gone_still_shows(self):
-        page = self.tasks_page(["august/listen"])
+        page = self.tasks_page()
         gone = next(r for r in page.context["repos"] if r["name"] == "august/scratch")
         self.assertTrue(gone["gone"])
         self.assertNotContains(page, 'name="repo" value="august/scratch"')
 
     def test_without_gitea_the_tasks_page_still_shows_tasks(self):
-        page = self.tasks_page(error=giteaapi.GiteaError("can't reach Gitea"))
+        page = self.tasks_page(down=True)
         self.assertContains(page, "Can't list repos: can&#x27;t reach Gitea")
         self.assertContains(page, 'name="repo" value="august/scratch"')
-
 
 from . import overview as overview_logic
 from .models import Heartbeat

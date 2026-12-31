@@ -38,6 +38,18 @@ def repos():
     return call("GET", "/repos/search?limit=50&sort=alpha").get("data", [])
 
 
+def merges(repo):
+    """Who merges into repo's default branch: "worker" when it isn't protected
+    (an open repo), "app" when it is and the app's account may merge (a gated
+    repo, merged with the owner's grant), or "owner" when only the owner may."""
+    if repo.get("empty"):
+        return "worker"
+    b = call("GET", f"/repos/{repo['full_name']}/branches/{repo['default_branch']}")
+    if not b["protected"]:
+        return "worker"
+    return "app" if b["user_can_merge"] else "owner"
+
+
 def open_pulls():
     """Open pull requests in every repo the app's account can write to."""
     pulls = []

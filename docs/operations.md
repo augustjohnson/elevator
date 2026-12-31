@@ -146,8 +146,8 @@ ssh -t elevator.lan /opt/elevator/bin/elevator-task august/scratch "Add a sectio
 
 - `--print` runs it without a session and prints the result. It may only use
   git and edit files, so anything else it wants is refused rather than asked.
-- It runs as anyone in the `lxd` group, without sudo. The worker account must
-  be a collaborator on the repo.
+- It runs as anyone in the `lxd` group, without sudo. The repo must be in the
+  `default` organization, or have the worker account as a collaborator.
 - Each task's clone is in `worker` at `/home/ubuntu/tasks/<task>`, and Claude
   Code keeps its transcript under `/home/ubuntu/.claude/`.
 - Each start and finish is logged: `journalctl -t elevator-task`.
@@ -393,11 +393,7 @@ t=$(sudo docker exec gitea gitea admin user generate-access-token --username ele
 sudo bin/elevator-reconcile
 ```
 
-Then for each repo the app merges in, in Gitea as the owner:
-
-- **Settings → Collaborators:** add `elevator` with **Write**.
-- **Settings → Branches → `main`:** merge whitelist `elevator` only, required
-  approvals 0 (approval is the grant in the app). Keep the push whitelist.
+Then gate the repos it merges in, as in [Repos](#repos).
 
 ## Gitea accounts
 
@@ -422,22 +418,37 @@ Keep the token somewhere safe: it's shown once. Then, as the owner, open
 Site Administration → User Accounts → worker → Edit, and tick **Restricted**,
 so the worker sees only repos it's added to.
 
-## Protecting `main`
+## Repos
 
-For each repo the worker can reach, in the repo's Settings → Branches, add a
-rule for `main`:
+Repos live in the Gitea organization `default`, which shares each one with
+both accounts by default:
 
-- **Push:** Enable Push, whitelist only the owner
-- **Merge:** whitelist only the owner
-- **Required approvals:** 1, approvals from the owner only
-- **Dismiss stale approvals:** on
+- **Team `workers`:** `worker`, Write on all repositories, and **Create
+  repositories** ticked. It's a Restricted account, so it sees the
+  organization's repos and nothing else.
+- **Team `apps`:** `elevator`, Read on all repositories, so the app lists
+  every repo, its pull requests and its checks.
 
-Then add the worker under Settings → Collaborators with **Write** access.
+A repo is **open** or **gated**, and the Tasks page says which:
+
+- **Open**, the default: no rule on `main`. The worker pushes and merges its
+  own work.
+- **Gated:** only the app merges, with the owner's grant for the exact
+  commit (see [Merging](#merging)). In the repo's Settings:
+  - **Branches**, a rule for `main`: push whitelist the owner only, merge
+    whitelist `elevator` only, required approvals 0 (approval is the grant in
+    the app).
+  - **Collaborators:** add `elevator` with **Write**. Gitea gives an account
+    the most any team or collaborator grants it, so this is on top of the
+    team's Read.
+
+`router-analysis` stays under the owner's account, outside the organization,
+so the worker never reaches it.
 
 ## Checking it (step 2)
 
-Make a repo `scratch` as the owner with a README, protect `main` as above,
-and add the worker. From another machine, clone as the worker, entering the
+Make a repo `scratch` as the owner with a README, gate it as in
+[Repos](#repos), and add the worker. From another machine, clone as the worker, entering the
 token when asked for a password:
 
 ```

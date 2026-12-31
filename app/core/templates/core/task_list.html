@@ -4,13 +4,17 @@
 <h1>Tasks</h1>
 {% for m in messages %}<p class="{% if m.tags == 'error' %}bad{% else %}good{% endif %}">{{ m }}</p>{% endfor %}
 {% if error %}<p class="bad">Can't list repos: {{ error }}</p>{% endif %}
-<p class="muted">The repos in Gitea that the app's account can see, with their tasks. To add a repo, give
-<code>elevator</code> and <code>worker</code> Write on it in Gitea.</p>
+<p class="muted">The repos in Gitea that the app's account can see, with their tasks. Repos in the <code>default</code>
+organization are shared with the app (to read) and the worker (to write and merge) by default. A gated repo protects
+its default branch, and only the app merges there, with your grant.</p>
 {% for r in repos %}
 <section class="repo">
   <h2>{% if r.url %}<a href="{{ r.url }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}
     {% if r.gone %}<span class="muted small">· not in Gitea, or not shared with the app</span>{% endif %}</h2>
   {% if r.description %}<p class="muted">{{ r.description }}</p>{% endif %}
+  {% if r.merges == "worker" %}<p class="muted small">Open: the worker merges into {{ r.branch }}.</p>
+  {% elif r.merges == "app" %}<p class="muted small">Gated: the app merges into {{ r.branch }}, with your grant.</p>
+  {% elif r.merges == "owner" %}<p class="muted small">{{ r.branch }} is protected and only you merge there.</p>{% endif %}
   {% if r.tasks %}<ul class="reports">
   {% for t in r.tasks %}
     <li><a href="{% url 'task' t.pk %}">#{{ t.pk }} {{ t.goal|truncatechars:90 }}</a>
@@ -30,6 +34,6 @@
   {% endif %}
 </section>
 {% empty %}
-{% if not error %}<p class="muted">No repos. Create one in Gitea and give <code>elevator</code> and <code>worker</code> Write on it.</p>{% endif %}
+{% if not error %}<p class="muted">No repos. Create one in the <code>default</code> organization in Gitea.</p>{% endif %}
 {% endfor %}
 {% endblock %}
