@@ -17,7 +17,8 @@ PATH=/snap/bin:$PATH
 
 log() { echo "elevator-worker-sync: $*"; }
 
-if [[ $(lxc list "$VM" -c s -f csv 2>/dev/null) != RUNNING ]]; then
+# lxc info, not lxc list: a list filter would also match worker-base.
+if [[ $(lxc info "$VM" 2>/dev/null | awk '/^Status:/ {print $2}') != RUNNING ]]; then
   log "$VM isn't running; skipping"
   exit 0
 fi
