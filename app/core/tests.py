@@ -566,6 +566,16 @@ class Sessions(TestCase):
         again = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "pip install requests"}}).json()
         self.assertEqual(again["question"], q.pk, "the same action isn't asked twice")
 
+    def test_merging_its_own_pull_request_is_allowed_but_creating_a_repo_asks(self):
+        t = self.next()
+        self.assertIn("mcp__elevator__merge_pull", t["allowed_tools"])
+        self.assertNotIn("mcp__elevator__create_repo", t["allowed_tools"])
+        r = self.call(f"tasks/{self.task.pk}/permission",
+                      {"tool": "mcp__elevator__create_repo", "input": {"name": "listen", "description": "Sounds"}}).json()
+        self.assertFalse(r["allowed"])
+        self.assertEqual(Question.objects.get(pk=r["question"]).text,
+                         "May the task do this: creating the repo listen in Gitea (Sounds)?")
+
     def test_once_allows_that_action_one_time(self):
         self.next()
         action = {"tool": "Bash", "input": {"command": "pip install requests"}}

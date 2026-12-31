@@ -411,7 +411,7 @@ The worker account never signs in to the website; it pushes with a token:
 sudo docker exec -it gitea gitea admin user create --username worker \
   --email worker@elevator.lan --random-password --must-change-password=false
 sudo docker exec -it gitea gitea admin user generate-access-token --username worker \
-  --token-name worker --scopes write:repository
+  --token-name worker --scopes write:repository,write:organization
 ```
 
 Keep the token somewhere safe: it's shown once. Then, as the owner, open
@@ -444,6 +444,24 @@ A repo is **open** or **gated**, and the Tasks page says which:
 
 `router-analysis` stays under the owner's account, outside the organization,
 so the worker never reaches it.
+
+Sessions merge and create repos through two tools the runner gives them,
+which call Gitea with the worker's token so the agent never handles it:
+
+- **merge_pull** merges the task's own pull request (its head must be the
+  clone's), unless the goal says to leave it for review. A gated repo
+  refuses it, and the pull request waits for the owner's grant.
+- **create_repo** makes a private repo in `default` with a README on
+  `main`. The house rules don't allow it, so the owner is asked first. It
+  needs the worker's token to have `write:organization` as well as
+  `write:repository`.
+
+To give the worker a new token with both scopes, keeping the proxy's line in
+its credentials:
+
+```
+sudo docker exec gitea gitea admin user generate-access-token --username worker --token-name worker-$(date +%Y%m%d) --scopes write:repository,write:organization --raw | lxc exec worker --user 1000 --group 1000 --env HOME=/home/ubuntu -- sh -c 'read -r t && umask 077 && grep -v "@elevator.lan%3a3000$" ~/.git-credentials > ~/.git-credentials.new; printf "http://worker:%s@elevator.lan%%3a3000\n" "$t" >> ~/.git-credentials.new && mv ~/.git-credentials.new ~/.git-credentials'
+```
 
 ## Checking it (step 2)
 

@@ -27,7 +27,7 @@ ALLOWED_TOOLS = [
     "Bash(git *)", "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)",
     "Bash(grep *)", "Bash(find *)", "Bash(diff *)",
     "Bash(sh test.sh)", "Bash(python3 -m unittest*)", "Bash(python3 -m pytest*)", "Bash(pytest*)",
-    "mcp__elevator__ask_owner",
+    "mcp__elevator__ask_owner", "mcp__elevator__merge_pull",
 ]
 
 RULES = """\
@@ -40,9 +40,14 @@ How to work:
   redirection. Run one shell command at a time, not chains with && or ;:
   the house rules check each command, so a chain needs the owner's approval.
 - When it's ready, open a pull request with Gitea's AGit flow, then give its
-  link. Its checks run on their own, and only the owner merges. Keep the
-  title and description on one line each; push options can't hold newlines.
+  link. Its checks run on their own. Keep the title and description on one
+  line each; push options can't hold newlines.
     git push origin HEAD:refs/for/main -o topic=BRANCH -o title="..." -o description="..."
+- Once the work is done and you've shown it works, merge your pull request
+  with the merge_pull tool, unless the goal says to leave it for review. A
+  gated repo refuses: only the owner's grant merges there, so leave it open.
+- If the task needs a new repo, make it with the create_repo tool (the owner
+  is asked first), clone it where the tool says, and work there the same way.
 - Don't change the checks that judge your work: .gitea/workflows/, tests,
   linter config or lockfiles. If the task needs that, ask.
 - When you need a decision from the owner, call the ask_owner tool with the
@@ -87,6 +92,10 @@ def describe(action):
     tool, data = action.get("tool", "?"), action.get("input", {})
     if tool == "Bash":
         return f"running `{data.get('command', '')}`"
+    if tool == "mcp__elevator__create_repo":
+        return f"creating the repo {data.get('name', '?')} in Gitea ({data.get('description', '')})"
+    if tool == "mcp__elevator__merge_pull":
+        return f"merging pull request #{data.get('number', '?')}"
     if "file_path" in data:
         return f"{tool} on {data['file_path']}"
     return f"{tool} {json.dumps(data, sort_keys=True)[:200]}"
