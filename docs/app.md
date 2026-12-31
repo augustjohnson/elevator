@@ -38,12 +38,16 @@ SQL. A test fails if a later migration loses the triggers.
    report posts its daily result, and the app shows it.
 3. **Gitea's webhooks.** *Done.* Pull requests, pushes and finished runs, checked by
    signature, logged, and turned into evidence.
-4. **Grants.** *This one.* The app decides which job gets which network
+4. **Grants.** *Done.* The app decides which job gets which network
    grant, as Job and Grant records, and writes them to `jobs.json`; a
    systemd path unit runs `bin/elevator-grants` to apply them at once. The
    tokens stay on the machine, and the app keeps only their hashes: it never
    needs a token itself, so it never holds one.
-5. **Merging.** The app's Gitea account becomes the only one that merges, and
-   only with a grant for that exact commit (step 6's test).
+5. **Merging.** *Done.* The app's Gitea account, `elevator`, is the only
+   one that merges. On the Pull requests page the owner grants the merge of
+   a pull request's exact head commit; the app merges only with that grant
+   and passing evidence for the commit, and asks Gitea to merge only if the
+   head is still that commit. A grant covers one merge; a new commit needs a
+   new grant (step 6's test).
 6. **Sessions and questions.** Tasks run through the Agent SDK, pause on a
    question, and resume (step 7).

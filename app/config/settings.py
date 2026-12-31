@@ -93,6 +93,10 @@ MAX_REPORT_BYTES = 1_000_000
 JOBS_EXPORT = os.environ.get("DJANGO_JOBS_EXPORT", "/data/jobs.json")
 NETWORK_NAMES = os.environ.get("DJANGO_NETWORK_NAMES", "/data/network-names.json")
 
+# The app's own Gitea account, which merges (core/giteaapi.py).
+GITEA_URL = os.environ.get("GITEA_URL", "http://gitea:3000")
+GITEA_APP_TOKEN = os.environ.get("GITEA_APP_TOKEN", "")
+
 # Gitea signs its webhooks with this; see core/gitea.py.
 GITEA_WEBHOOK_SECRET = os.environ.get("GITEA_WEBHOOK_SECRET", "")
 MAX_WEBHOOK_BYTES = 5_000_000
