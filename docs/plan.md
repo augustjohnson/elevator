@@ -173,7 +173,7 @@ Each step ends with a test. Don’t start the next one until it passes.
    - Test: the list exists. It becomes the spec for step 6.
 6. **Build the smallest app.** Tasks, grants, questions and the log, with one protected action: merging. Built in slices; see `docs/app.md`. *Done Dec 31, 2026.*
    - Test: a merge without a grant fails, and so does a merge after the code changes.
-7. **Move sessions into the app.** Questions appear in the session, or by email when the owner is away.
+7. **Move sessions into the app.** Questions appear in the session, or by email when the owner is away. *Sessions done Dec 31, 2026; email next.*
    - Test: a session pauses on a question and resumes the next day.
 8. **Make evidence expire.** Checks run again when something they depend on changes.
    - Test: a dependency update reruns the right checks without being asked.

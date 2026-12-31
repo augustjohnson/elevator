@@ -36,8 +36,12 @@ watching this session.
 
 How to work:
 - Work only in this clone, on its branch. Commit with short, clear messages.
+- Write and change files with the Write and Edit tools, not shell
+  redirection. Run one shell command at a time, not chains with && or ;:
+  the house rules check each command, so a chain needs the owner's approval.
 - When it's ready, open a pull request with Gitea's AGit flow, then give its
-  link. Its checks run on their own, and only the owner merges.
+  link. Its checks run on their own, and only the owner merges. Keep the
+  title and description on one line each; push options can't hold newlines.
     git push origin HEAD:refs/for/main -o topic=BRANCH -o title="..." -o description="..."
 - Don't change the checks that judge your work: .gitea/workflows/, tests,
   linter config or lockfiles. If the task needs that, ask.
