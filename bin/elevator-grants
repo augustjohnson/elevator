@@ -284,8 +284,13 @@ def hand_out(jobs, tokens):
         subprocess.run([LXC, "config", "set", job, *(f"environment.{k}={v}" for k, v in env.items())],
                        check=False)
         envfile = "".join(f"{k}={shlex.quote(v)}\n" for k, v in env.items())
+        # A runner reads the file only when it starts, so restart it when the
+        # settings change (try-restart: only if it's running).
         script = (
-            "install -d -m 0755 /etc/elevator && umask 077 && cat > /etc/elevator/env && "
+            "install -d -m 0755 /etc/elevator && umask 077 && cat > /etc/elevator/env.new && "
+            "if cmp -s /etc/elevator/env.new /etc/elevator/env; then rm /etc/elevator/env.new; "
+            "else mv /etc/elevator/env.new /etc/elevator/env && "
+            "systemctl try-restart gitea-runner.service 2>/dev/null; fi; "
             f"grep -q ' elevator.lan$' /etc/hosts || echo '{GATEWAY} elevator.lan' >> /etc/hosts"
         )
         r = subprocess.run([LXC, "exec", job, "--", "sh", "-c", script], input=envfile,
