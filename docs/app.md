@@ -36,10 +36,13 @@ SQL. A test fails if a later migration loses the triggers.
 2. **Workflow results.** *Done.* An API that workflows call with their runner's job
    token, which can report results but never grant or answer. The router
    report posts its daily result, and the app shows it.
-3. **Gitea's webhooks.** *This one.* Pull requests, pushes and finished runs, checked by
+3. **Gitea's webhooks.** *Done.* Pull requests, pushes and finished runs, checked by
    signature, logged, and turned into evidence.
-4. **Grants.** The app takes over `jobs.toml` and the job tokens from
-   `bin/elevator-grants`, as Grant records.
+4. **Grants.** *This one.* The app decides which job gets which network
+   grant, as Job and Grant records, and writes them to `jobs.json`; a
+   systemd path unit runs `bin/elevator-grants` to apply them at once. The
+   tokens stay on the machine, and the app keeps only their hashes: it never
+   needs a token itself, so it never holds one.
 5. **Merging.** The app's Gitea account becomes the only one that merges, and
    only with a grant for that exact commit (step 6's test).
 6. **Sessions and questions.** Tasks run through the Agent SDK, pause on a

@@ -160,18 +160,19 @@ and only what its job is granted:
 - **Named grants** are in `network.toml` in this repo: each name lists the
   hosts it allows (`python-packages` is `pypi.org` and
   `files.pythonhosted.org`). Add or change names there.
-- **Which job gets which names** is in `/srv/elevator/jobs.toml`, on the
-  machine only. A job is a worker VM with the same name. `gitea` is always
-  granted; a job that isn't listed gets nothing else.
+- **Which job gets which names** is decided in the app, at
+  http://elevator.lan/admin/core/job/: a job is a worker VM or container with
+  the same name, and each of its grants names one of those, optionally until
+  a time. `gitea` is always granted; a job that isn't listed gets nothing
+  else. The app refuses a name that isn't in `network.toml`, and logs every
+  grant given, changed or taken away under who did it.
 
-  ```
-  [fence-test]
-  network = ["model", "python-packages"]
-  ```
-
-After editing `jobs.toml`, apply it with `sudo bin/elevator-grants` (the
-hourly reconcile also runs it). It refuses a grant name that doesn't exist and
-changes nothing. It writes the rules for:
+The app writes the jobs to `/srv/elevator/app/jobs.json` whenever one
+changes, and the `elevator-grants.path` unit runs `bin/elevator-grants` at
+once to apply them (its log is in `journalctl -t elevator`). The hourly
+reconcile runs it too, which is when expired grants end. The app never
+changes the fence itself, and never sees a job's token. `bin/elevator-grants`
+writes the rules for:
 
 - **The egress proxy** (Squid, port 3128): the job's hosts and nothing else.
   Every request is logged with the job's name, allowed or refused.
@@ -180,13 +181,20 @@ changes nothing. It writes the rules for:
   Claude subscription, from `claude setup-token`), so that token never
   enters a worker.
 
-Each job has one token, its login to both proxies, kept in
-`/srv/elevator/grants/tokens.json`. Removing a job from `jobs.toml` revokes
-it. A running VM named after the job gets the token and proxy settings, for
+Each job has one token, its login to both proxies and the app's API, kept in
+`/srv/elevator/grants/tokens.json`. Removing a job revokes it. A running VM named after the job gets the token and proxy settings, for
 `lxc exec` sessions and in `/etc/elevator/env` for services inside it.
 
 Caddy also serves Gitea on port 3000, for the home network and workers. Gitea
 itself listens on `127.0.0.1:3001` only.
+
+Before the app had the jobs, they were in `/srv/elevator/jobs.toml`, which
+`bin/elevator-grants` still reads while `jobs.json` doesn't exist. To move
+them into the app, once:
+
+```
+sudo cat /srv/elevator/jobs.toml | sudo docker exec -i app python manage.py import_jobs
+```
 
 ## The router's log
 
