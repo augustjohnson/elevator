@@ -10,3 +10,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Nightly, before the midnight update reboot: back up to another machine.
 # Waits for a reconcile that's running, since both stop Gitea.
 40 23 * * * root flock /run/elevator-reconcile.lock /opt/elevator/bin/elevator-backup 2>&1 | logger -t elevator
+
+# Every 5 minutes: save the router's per-device byte counters for the
+# router report's bandwidth section.
+*/5 * * * * root /opt/elevator/bin/elevator-router-counters 2>&1 | logger -t elevator

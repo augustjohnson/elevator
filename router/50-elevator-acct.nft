@@ -1,0 +1,44 @@
+# Installed on the router as /etc/nftables.d/50-elevator-acct.nft (see
+# router/README.md). OpenWrt's firewall (fw4) loads it into its own table on
+# every start. Counters start from zero each time; the collector allows for it.
+#
+# Counts bytes per LAN address, both ways, for traffic that crosses the router.
+# It only counts: the chain's policy is accept and no rule drops anything.
+# Flow offloading must stay off, since offloaded connections skip these rules.
+# Addresses idle for 2 hours drop out, so IPv6 privacy addresses don't pile up.
+
+set elevator_up4 {
+	type ipv4_addr
+	flags dynamic, timeout
+	timeout 2h
+	size 4096
+}
+
+set elevator_down4 {
+	type ipv4_addr
+	flags dynamic, timeout
+	timeout 2h
+	size 4096
+}
+
+set elevator_up6 {
+	type ipv6_addr
+	flags dynamic, timeout
+	timeout 2h
+	size 4096
+}
+
+set elevator_down6 {
+	type ipv6_addr
+	flags dynamic, timeout
+	timeout 2h
+	size 4096
+}
+
+chain elevator_acct {
+	type filter hook forward priority filter - 1; policy accept;
+	iifname "br-lan" oifname != "br-lan" meta nfproto ipv4 update @elevator_up4 { ip saddr counter }
+	iifname "br-lan" oifname != "br-lan" meta nfproto ipv6 update @elevator_up6 { ip6 saddr counter }
+	oifname "br-lan" iifname != "br-lan" meta nfproto ipv4 update @elevator_down4 { ip daddr counter }
+	oifname "br-lan" iifname != "br-lan" meta nfproto ipv6 update @elevator_down6 { ip6 daddr counter }
+}
