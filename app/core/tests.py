@@ -94,6 +94,11 @@ class ReportsApi(TestCase):
             self.assertEqual(self.post(bad).status_code, 400, bad)
         self.assertEqual(Report.objects.count(), 0)
 
+    def test_works_from_the_workers_gateway(self):
+        response = self.client.post("/api/reports", json.dumps(self.report()), content_type="application/json",
+                                    headers={"Authorization": f"Bearer {TOKEN}"}, HTTP_HOST="10.77.0.1:8081")
+        self.assertEqual(response.status_code, 201)
+
     def test_only_post(self):
         self.assertEqual(self.client.get("/api/reports").status_code, 405)
 
