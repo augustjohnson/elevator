@@ -6,7 +6,7 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 
-from .models import LogEntry, Report, Task
+from .models import Evidence, LogEntry, Report, Task
 
 
 class LogIsAppendOnly(TestCase):
@@ -123,3 +123,94 @@ class ReportPages(TestCase):
     def test_list(self):
         self.client.force_login(User.objects.create_superuser("august", password="x"))
         self.assertContains(self.client.get("/reports/"), "router-daily")
+
+
+SECRET = "webhook-secret"
+
+
+@override_settings(GITEA_WEBHOOK_SECRET=SECRET)
+class GiteaWebhooks(TestCase):
+    REPO = {"full_name": "august/scratch"}
+
+    def send(self, event, data, secret=SECRET, delivery="d-1", event_type=None):
+        body = json.dumps(data).encode()
+        headers = {"X-Gitea-Event": event, "X-Gitea-Delivery": delivery}
+        if event_type:
+            headers["X-Gitea-Event-Type"] = event_type
+        if secret:
+            import hmac as _hmac
+            headers["X-Gitea-Signature"] = _hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        return self.client.generic("POST", "/api/gitea", body, content_type="application/json", headers=headers)
+
+    def status(self, state, delivery):
+        return self.send("status", {"sha": "abc123", "context": "checks / test (pull_request)", "state": state,
+                                    "target_url": "http://elevator.lan:3000/august/scratch/actions/runs/3",
+                                    "repository": self.REPO, "sender": {"login": "checks"}}, delivery=delivery)
+
+    def test_refuses_unsigned(self):
+        self.assertEqual(self.send("push", {}, secret=None).status_code, 401)
+        self.assertEqual(LogEntry.objects.count(), 0)
+
+    def test_refuses_a_forged_signature(self):
+        self.assertEqual(self.send("push", {}, secret="guess").status_code, 401)
+
+    @override_settings(GITEA_WEBHOOK_SECRET="")
+    def test_refuses_everything_without_a_secret(self):
+        self.assertEqual(self.send("push", {}, secret="").status_code, 401)
+
+    def test_logs_a_push(self):
+        r = self.send("push", {"ref": "refs/heads/main", "before": "a", "after": "b", "commits": [{}, {}],
+                               "repository": self.REPO, "sender": {"login": "august"}})
+        self.assertEqual(r.status_code, 204)
+        e = LogEntry.objects.get()
+        self.assertEqual((e.event, e.actor), ("gitea.push", "gitea:august"))
+        self.assertEqual((e.details["repo"], e.details["after"], e.details["commits"]), ("august/scratch", "b", 2))
+
+    def test_logs_a_pull_request(self):
+        self.send("pull_request", {"action": "opened", "number": 3, "repository": self.REPO,
+                                   "sender": {"login": "worker"},
+                                   "pull_request": {"title": "Add hello", "head": {"sha": "abc123"},
+                                                    "base": {"ref": "main"}, "merged": False}},
+                  event_type="pull_request")
+        e = LogEntry.objects.get()
+        self.assertEqual(e.event, "gitea.pull_request.opened")
+        self.assertEqual((e.details["number"], e.details["head"], e.actor), (3, "abc123", "gitea:worker"))
+
+    def test_a_repeated_delivery_is_ignored(self):
+        self.send("push", {"repository": self.REPO})
+        self.assertEqual(self.send("push", {"repository": self.REPO}).status_code, 204)
+        self.assertEqual(LogEntry.objects.count(), 1)
+
+    def test_a_check_becomes_evidence_and_is_updated(self):
+        self.status("pending", "d-1")
+        ev = Evidence.objects.get()
+        self.assertEqual((ev.claim, ev.commit, ev.result), ("august/scratch: checks / test (pull_request) passes", "abc123", "unknown"))
+        self.status("success", "d-2")
+        ev = Evidence.objects.get()
+        self.assertEqual(ev.result, "pass")
+        self.assertEqual(ev.stale_when, "the code at this commit changes")
+        self.assertEqual(LogEntry.objects.count(), 2)
+
+    def test_a_failed_check(self):
+        self.status("failure", "d-1")
+        self.assertEqual(Evidence.objects.get().result, "fail")
+
+    def test_a_finished_workflow_run_becomes_evidence(self):
+        self.send("workflow_run", {"action": "completed", "repository": self.REPO,
+                                   "workflow_run": {"name": "daily report", "head_sha": "def456",
+                                                    "conclusion": "success", "html_url": "http://x/run/9"}})
+        ev = Evidence.objects.get()
+        self.assertEqual((ev.claim, ev.commit, ev.result, ev.check_run),
+                         ("august/scratch: daily report passes", "def456", "pass", "http://x/run/9"))
+
+    def test_other_events_are_logged_without_evidence(self):
+        self.send("issues", {"action": "opened", "repository": self.REPO})
+        self.assertEqual(LogEntry.objects.get().event, "gitea.issues.opened")
+        self.assertEqual(Evidence.objects.count(), 0)
+
+    def test_refuses_non_json(self):
+        body = b"not json"
+        import hmac as _hmac
+        sig = _hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+        r = self.client.generic("POST", "/api/gitea", body, headers={"X-Gitea-Signature": sig})
+        self.assertEqual(r.status_code, 400)

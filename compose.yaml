@@ -28,6 +28,8 @@ services:
       # No Gravatar, CDNs or version checks: Gitea doesn't call out on its own.
       GITEA__server__OFFLINE_MODE: "true"
       GITEA__cron_0X2E_update_checker__ENABLED: "false"
+      # Webhooks may go to the app, inside Docker's network, and nowhere else.
+      GITEA__webhook__ALLOWED_HOST_LIST: app
     # Caddy is Gitea's front door on 3000; Gitea itself listens locally only.
     ports:
       - "127.0.0.1:3001:3000"
@@ -46,6 +48,7 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run bin/elevator-reconcile}
       DJANGO_DB: /data/db.sqlite3
+      GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
       TZ: ${TZ:-UTC}
     ports:
       - "127.0.0.1:8000:8000"
