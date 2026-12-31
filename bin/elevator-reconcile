@@ -55,27 +55,56 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
-if ! docker compose pull --quiet; then
+# The app's secret key, generated once. Changing it signs everyone out.
+if ! grep -q '^DJANGO_SECRET_KEY=.' .env; then
+  sed -i '/^DJANGO_SECRET_KEY=/d' .env
+  echo "DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" >> .env
+  log "generated DJANGO_SECRET_KEY in .env"
+fi
+# The machine's time zone, for the app's dates and times.
+tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+if [[ -n $tz ]] && ! grep -qx "TZ=$tz" .env; then
+  sed -i '/^TZ=/d' .env
+  echo "TZ=$tz" >> .env
+  log "set TZ=$tz in .env"
+fi
+# The app runs as uid 1002 in its container.
+install -d -o 1002 -g 1002 -m 0750 "$DATA/app"
+
+if ! docker compose pull --quiet --ignore-buildable; then
   log "WARN: image pull failed; keeping the current images"
 fi
 
-# A new Gitea migrates its database on start, and there's no going back.
-# Snapshot its data first, with Gitea stopped so SQLite is consistent.
-running=$(docker inspect -f '{{.Image}}' gitea 2>/dev/null || true)
-wanted=$(docker image inspect -f '{{.Id}}' "$(docker compose config --images gitea)" 2>/dev/null || true)
-if [[ -n $running && -n $wanted && $running != "$wanted" ]]; then
+# The app is built here from app/. A plain build picks up code from the last
+# pull; once a day it's rebuilt from scratch for the newest Python and Django.
+app_built=$(docker image inspect -f '{{.Created}}' "$(docker compose config --images app)" 2>/dev/null || true)
+if [[ -z $app_built ]] || (( $(date +%s) - $(date -d "$app_built" +%s) > 20 * 3600 )); then
+  docker compose build --pull --no-cache --quiet app || log "WARN: rebuilding the app failed; keeping the current image"
+else
+  docker compose build --quiet app || log "WARN: building the app failed; keeping the current image"
+fi
+
+# A new Gitea or app migrates its database on start, and there's no going
+# back. Snapshot its data first, stopped so SQLite is consistent.
+snapshot_if_new() {
+  local service=$1 running wanted snap
+  running=$(docker inspect -f '{{.Image}}' "$service" 2>/dev/null || true)
+  wanted=$(docker image inspect -f '{{.Id}}' "$(docker compose config --images "$service")" 2>/dev/null || true)
+  [[ -n $running && -n $wanted && $running != "$wanted" ]] || return 0
   mkdir -p "$DATA/snapshots"
-  snap="$DATA/snapshots/gitea-$(date +%F-%H%M).tar.gz"
-  log "gitea: new image; snapshotting to $snap"
-  docker compose stop gitea
-  if ! tar -czf "$snap" -C "$DATA" gitea; then
-    log "ERROR: gitea snapshot failed; staying on the current image"
+  snap="$DATA/snapshots/$service-$(date +%F-%H%M).tar.gz"
+  log "$service: new image; snapshotting to $snap"
+  docker compose stop "$service"
+  if ! tar -czf "$snap" -C "$DATA" "$service"; then
+    log "ERROR: $service snapshot failed; staying on the current image"
     rm -f "$snap"
-    docker compose start gitea
+    docker compose start "$service"
     exit 1
   fi
-  ls -1t "$DATA"/snapshots/gitea-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
-fi
+  ls -1t "$DATA"/snapshots/"$service"-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
+}
+snapshot_if_new gitea
+snapshot_if_new app
 
 # Proxy rules from network.toml and jobs.toml, before the proxies start.
 if ! "$REPO/bin/elevator-grants"; then
@@ -84,10 +113,21 @@ fi
 
 docker compose up -d --remove-orphans --quiet-pull
 
-# Say so if Gitea doesn't come back, usually a failed migration.
-for _ in {1..30}; do
-  curl -fsS http://127.0.0.1:3001/api/healthz >/dev/null 2>&1 && exit 0
-  sleep 2
-done
-log "ERROR: gitea isn't healthy; see docker logs gitea, and restore steps in docs/operations.md"
-exit 1
+# Say so if Gitea or the app doesn't come back, usually a failed migration.
+healthy() {
+  for _ in {1..30}; do
+    curl -fsS "$1" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+status=0
+if ! healthy http://127.0.0.1:3001/api/healthz; then
+  log "ERROR: gitea isn't healthy; see docker logs gitea, and restore steps in docs/operations.md"
+  status=1
+fi
+if ! healthy http://127.0.0.1:8000/health/; then
+  log "ERROR: the app isn't healthy; see docker logs app, and restore steps in docs/operations.md"
+  status=1
+fi
+exit $status

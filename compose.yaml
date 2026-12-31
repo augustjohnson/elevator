@@ -37,6 +37,22 @@ services:
       - /srv/elevator/gitea/data:/var/lib/gitea
       - /srv/elevator/gitea/config:/etc/gitea
 
+  # The app (docs/app.md), built here from app/. Caddy serves it on port 80.
+  app:
+    build: ./app
+    image: elevator-app
+    container_name: app
+    restart: unless-stopped
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run bin/elevator-reconcile}
+      DJANGO_DB: /data/db.sqlite3
+      TZ: ${TZ:-UTC}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /srv/elevator/app:/data
+    logging: *logging
+
   # Gitea's front door on 3000, and the model proxy on the worker network.
   # Host networking: Docker's port forwarding rewrites addresses in a way the
   # worker fence rejects. Config is written by bin/elevator-grants.

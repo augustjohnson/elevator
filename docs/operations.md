@@ -28,6 +28,7 @@ sudo timedatectl set-timezone America/New_York
 | Is everything up? | `docker compose ps` |
 | Reconcile and update log | `journalctl -t elevator` |
 | Gitea log | `journalctl -f CONTAINER_NAME=gitea` |
+| App log | `journalctl -f CONTAINER_NAME=app` |
 | Egress proxy log (every worker request) | `journalctl -f CONTAINER_NAME=squid` |
 | Model proxy and Gitea front door log | `journalctl -f CONTAINER_NAME=caddy` |
 | Gitea version | `docker exec gitea gitea --version` |
@@ -270,6 +271,28 @@ token. Keep the backup folder readable by the backup account only.
 
 3. Run `sudo bin/elevator-build-worker`, copy the workers again (see Worker
    VMs), and run `sudo bin/elevator-grants`. Setup already made their network.
+
+## The app
+
+Django, at http://elevator.lan/ (design in `docs/app.md`). The hourly
+reconcile builds it from `app/`, rebuilds it from scratch daily for the newest
+Python and Django, snapshots its database before a new image, and checks it's
+healthy afterwards. Its database is in the nightly backup.
+
+Make the owner account once (it asks for a password):
+
+```
+sudo docker exec -it app python manage.py createsuperuser --username august
+```
+
+| What | Command |
+|---|---|
+| Its log | `journalctl -f CONTAINER_NAME=app` |
+| Run its tests | `sudo docker exec app python manage.py test` |
+| A Django shell | `sudo docker exec -it app python manage.py shell` |
+
+If it isn't healthy after an update, restore its snapshot the same way as
+Gitea's, with `app` in place of `gitea`.
 
 ## Gitea accounts
 
