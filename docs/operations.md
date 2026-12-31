@@ -131,6 +131,26 @@ token: `git push origin HEAD:refs/for/main -o topic=NAME -o title="..."`.
 | Shell in a worker | `lxc exec NAME -- bash` |
 | The fence rules | `lxc network acl show workers-egress` |
 
+## Tasks
+
+`bin/elevator-task` starts a task: a live Claude Code session in `worker`, on
+a fresh clone of one repo, on a branch named after the task. Its first
+message is the goal and the house rules: work only in the clone, don't
+change the checks, ask before adding a package, open a pull request with
+AGit, and say what shows it works.
+
+```
+ssh -t elevator.lan /opt/elevator/bin/elevator-task august/scratch "Add a section about setup to the README"
+```
+
+- `--print` runs it without a session and prints the result. It may only use
+  git and edit files, so anything else it wants is refused rather than asked.
+- It runs as anyone in the `lxd` group, without sudo. The worker account must
+  be a collaborator on the repo.
+- Each task's clone is in `worker` at `/home/ubuntu/tasks/<task>`, and Claude
+  Code keeps its transcript under `/home/ubuntu/.claude/`.
+- Each start and finish is logged: `journalctl -t elevator-task`.
+
 ## Network grants
 
 A worker reaches the outside world only through two proxies on 10.77.0.1,
