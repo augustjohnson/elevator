@@ -74,7 +74,56 @@ it with `sudo host/workers.sh` after changing it):
   connections only to 10.77.0.1 on 3000 (Gitea), 3128 (egress proxy) and
   8080 (model proxy). Everything else is rejected.
 - **Profile:** `worker` gives each VM 2 CPUs, 3 GB of memory and a 30 GB disk
-  on that network. Start one with `lxc launch ubuntu:26.04 NAME --vm -p worker`.
+  on that network.
+
+### Worker VMs
+
+Every worker is a copy of `worker-base`, a stopped VM with the newest Claude
+Code and Gitea runner in it. `bin/elevator-build-worker` builds it (as root or
+anyone in the `lxd` group): this machine downloads both programs, checks them
+against their publishers' SHA-256 sums and copies them in, so the VM needs no
+network to build. Rebuild it to update them; `lxc config show worker-base`
+shows the versions.
+
+Inside, Claude Code sends no telemetry or error reports and doesn't update
+itself, and Ubuntu's own updates are off: updates come from a rebuild.
+
+Two workers run now, kept apart so the agent can't touch what judges its work:
+
+- **`worker`** runs Claude Code. Granted `model`.
+- **`checks`** runs the Gitea runner, with 2 GB of memory. Granted nothing
+  beyond Gitea.
+
+To make one: `lxc copy worker-base NAME && lxc start NAME`, add it to
+`/srv/elevator/jobs.toml`, and run `sudo bin/elevator-grants`. For `checks`,
+use `lxc copy worker-base checks -c limits.memory=2GiB`.
+
+Register the runner in `checks` (the token goes straight from Gitea into the
+VM):
+
+```
+sudo docker exec gitea gitea actions generate-runner-token | lxc exec checks --user 1000 --group 1000 --cwd /home/ubuntu/runner --env HOME=/home/ubuntu -- sh -c 'read -r t && gitea-runner config generate > config.yaml && GITEA_RUNNER_REGISTRATION_TOKEN="$t" gitea-runner register --no-interactive --config config.yaml --instance http://elevator.lan:3000 --name checks --labels elevator:host'
+lxc exec checks -- systemctl start gitea-runner
+```
+
+It runs jobs directly in the VM with `runs-on: elevator`. JavaScript actions
+(`uses: actions/...`) don't work yet: the runner would need Node.js, which it
+can't download.
+
+Give `worker` the Gitea worker account's token (asked for, not shown):
+
+```
+read -rsp "Worker's Gitea token: " t && echo && printf 'http://worker:%s@elevator.lan:3000\n' "$t" | lxc exec worker --user 1000 --group 1000 --env HOME=/home/ubuntu -- sh -c 'umask 077 && cat > ~/.git-credentials && git config --global credential.helper store && git config --global user.name worker && git config --global user.email worker@elevator.lan'; unset t
+```
+
+Run Claude Code in it as the `ubuntu` user:
+
+```
+lxc exec worker --user 1000 --group 1000 --cwd /home/ubuntu --env HOME=/home/ubuntu -- claude -p "..."
+```
+
+The worker opens pull requests with Gitea's AGit flow, which needs no API
+token: `git push origin HEAD:refs/for/main -o topic=NAME -o title="..."`.
 
 | What | Command |
 |---|---|

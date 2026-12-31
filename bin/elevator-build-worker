@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Builds worker-base: a stopped VM that every worker is copied from, with the
+# newest Claude Code and Gitea runner in it. Rebuild it to update them.
+#
+#   bin/elevator-build-worker          (as root, or anyone in the lxd group)
+#   lxc copy worker-base NAME && lxc start NAME
+#
+# The VM gets no network for this. This machine downloads both programs,
+# checks them against their publishers' SHA-256 sums and copies them in, so a
+# worker never needs an install-time grant.
+set -euo pipefail
+
+CLAUDE_DIST=https://downloads.claude.ai/claude-code-releases
+RUNNER_API=https://gitea.com/api/v1/repos/gitea/act_runner/releases?limit=1
+IMAGE=ubuntu:26.04
+BASE=worker-base
+BUILD=worker-base-build
+PATH=/snap/bin:$PATH
+
+log() { echo "elevator-build-worker: $*"; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"; lxc delete -f "$BUILD" >/dev/null 2>&1 || true' EXIT
+
+# Claude Code: the newest version, checked against its release manifest.
+claude_version=$(curl -fsS "$CLAUDE_DIST/latest")
+[[ $claude_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { log "ERROR: bad Claude Code version '$claude_version'"; exit 1; }
+claude_sum=$(curl -fsS "$CLAUDE_DIST/$claude_version/manifest.json" |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["platforms"]["linux-x64"]["checksum"])')
+curl -fsS -o "$tmp/claude" "$CLAUDE_DIST/$claude_version/linux-x64/claude"
+echo "$claude_sum  $tmp/claude" | sha256sum -c --quiet
+log "Claude Code $claude_version, checksum ok"
+
+# Gitea runner: the newest release, checked against its checksums.txt.
+runner_tag=$(curl -fsSL "$RUNNER_API" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["tag_name"])')
+runner_version=${runner_tag#v}
+runner_file=gitea-runner-$runner_version-linux-amd64
+runner_url=https://gitea.com/gitea/runner/releases/download/$runner_tag
+runner_sum=$(curl -fsSL "$runner_url/checksums.txt" | awk -v f="$runner_file" '$2 == f {print $1}')
+[[ $runner_sum =~ ^[a-f0-9]{64}$ ]] || { log "ERROR: no checksum for $runner_file"; exit 1; }
+curl -fsSL -o "$tmp/gitea-runner" "$runner_url/$runner_file"
+echo "$runner_sum  $tmp/gitea-runner" | sha256sum -c --quiet
+log "Gitea runner $runner_version, checksum ok"
+
+# Claude Code's settings for every worker: no telemetry, error reports or
+# self-updates (they'd be refused anyway; updates come from a rebuild).
+cat > "$tmp/managed-settings.json" <<'EOF'
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1"
+  }
+}
+EOF
+
+# The runner, started only in a VM where it has been registered.
+cat > "$tmp/gitea-runner.service" <<'EOF'
+[Unit]
+Description=Gitea runner for checks
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/home/ubuntu/runner/.runner
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/runner
+EnvironmentFile=-/etc/elevator/env
+ExecStart=/usr/local/bin/gitea-runner daemon --config /home/ubuntu/runner/config.yaml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+lxc delete -f "$BUILD" >/dev/null 2>&1 || true
+lxc launch "$IMAGE" "$BUILD" --vm -p worker -q
+for _ in $(seq 1 60); do lxc exec "$BUILD" -- true 2>/dev/null && break; sleep 3; done
+lxc exec "$BUILD" -- cloud-init status --wait >/dev/null 2>&1 || true
+
+lxc file push -q --mode 0755 "$tmp/claude" "$BUILD/usr/local/bin/claude"
+lxc file push -q --mode 0755 "$tmp/gitea-runner" "$BUILD/usr/local/bin/gitea-runner"
+lxc file push -q --create-dirs --mode 0644 "$tmp/managed-settings.json" "$BUILD/etc/claude-code/managed-settings.json"
+lxc file push -q --mode 0644 "$tmp/gitea-runner.service" "$BUILD/etc/systemd/system/gitea-runner.service"
+lxc exec "$BUILD" -- sh -c '
+  set -e
+  install -d -o ubuntu -g ubuntu /home/ubuntu/runner
+  systemctl enable -q gitea-runner.service
+  # Package updates come from a rebuild; inside, they would only fail.
+  systemctl disable -q --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+  claude --version >/dev/null && gitea-runner --version >/dev/null
+  # Each copy makes its own identity on first boot.
+  cloud-init clean --logs >/dev/null 2>&1 || true
+  truncate -s 0 /etc/machine-id
+'
+lxc stop "$BUILD"
+
+# Swap in the new base; workers already copied from the old one keep running.
+lxc delete -f "$BASE" >/dev/null 2>&1 || true
+lxc move "$BUILD" "$BASE"
+lxc config set "$BASE" user.claude-code="$claude_version" user.gitea-runner="$runner_version"
+log "built $BASE: Claude Code $claude_version, Gitea runner $runner_version"
