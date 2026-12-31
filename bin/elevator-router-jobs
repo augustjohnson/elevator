@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Sets up router-jobs: the LXD container that runs the router-analysis
+# workflows, with the router's log mounted read-only. Safe to re-run; it
+# also moves the runner to its newest release.
+#
+#   bin/elevator-router-jobs          (as root, or anyone in the lxd group)
+#
+# A container, not a VM: it runs only code the owner writes and merges, never
+# an agent's, and memory is tight. It sits on the workers network behind the
+# same fence. Agents never see the router's log: it's mounted only here.
+set -euo pipefail
+
+NAME=router-jobs
+IMAGE=ubuntu:26.04
+LOG=/var/log/router
+RUNNER_API=https://gitea.com/api/v1/repos/gitea/act_runner/releases?limit=1
+PATH=/snap/bin:$PATH
+
+log() { echo "elevator-router-jobs: $*"; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if ! lxc info "$NAME" >/dev/null 2>&1; then
+  lxc init "$IMAGE" "$NAME" -p worker -d root,size=8GiB \
+    -c limits.memory=512MiB -c limits.cpu=1 -q
+  # shift=true maps the log's owner (syslog:adm) into the container, where
+  # the job's user reads it through the adm group.
+  lxc config device add "$NAME" router-log disk source="$LOG" path="$LOG" \
+    readonly=true shift=true >/dev/null
+  lxc start "$NAME"
+  log "created $NAME"
+fi
+for _ in $(seq 1 30); do lxc exec "$NAME" -- true 2>/dev/null && break; sleep 2; done
+lxc exec "$NAME" -- cloud-init status --wait >/dev/null 2>&1 || true
+
+# Gitea runner: the newest release, checked against its checksums.txt.
+runner_tag=$(curl -fsSL "$RUNNER_API" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["tag_name"])')
+runner_version=${runner_tag#v}
+runner_file=gitea-runner-$runner_version-linux-amd64
+runner_url=https://gitea.com/gitea/runner/releases/download/$runner_tag
+runner_sum=$(curl -fsSL "$runner_url/checksums.txt" | awk -v f="$runner_file" '$2 == f {print $1}')
+[[ $runner_sum =~ ^[a-f0-9]{64}$ ]] || { log "ERROR: no checksum for $runner_file"; exit 1; }
+if [[ $(lxc exec "$NAME" -- gitea-runner --version 2>/dev/null) != *"v$runner_version"* ]]; then
+  curl -fsSL -o "$tmp/gitea-runner" "$runner_url/$runner_file"
+  echo "$runner_sum  $tmp/gitea-runner" | sha256sum -c --quiet
+  lxc file push -q --mode 0755 "$tmp/gitea-runner" "$NAME/usr/local/bin/gitea-runner"
+  log "Gitea runner $runner_version, checksum ok"
+fi
+
+# The runner, started once it has been registered (docs/operations.md).
+cat > "$tmp/gitea-runner.service" <<'EOF'
+[Unit]
+Description=Gitea runner for router-analysis
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/home/ubuntu/runner/.runner
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/runner
+EnvironmentFile=-/etc/elevator/env
+ExecStart=/usr/local/bin/gitea-runner daemon --config /home/ubuntu/runner/config.yaml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+lxc file push -q --mode 0644 "$tmp/gitea-runner.service" "$NAME/etc/systemd/system/gitea-runner.service"
+lxc exec "$NAME" -- sh -c '
+  install -d -o ubuntu -g ubuntu /home/ubuntu/runner
+  systemctl daemon-reload
+  systemctl enable -q gitea-runner.service
+  systemctl disable -q --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+  if systemctl -q is-active gitea-runner.service; then systemctl restart gitea-runner.service; fi
+'
+log "ready: $NAME with Gitea runner $runner_version"
