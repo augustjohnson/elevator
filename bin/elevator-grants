@@ -275,13 +275,20 @@ def running(container):
 
 
 def reload(container, cmd):
+    """Have a running proxy load its new rules. If it can't, restart it:
+    rules on disk that the proxy isn't using would be worse than a blip."""
     if not running(container):
         return
     r = subprocess.run(["docker", "exec", container, *cmd], capture_output=True, text=True)
-    if r.returncode:
-        log(f"WARN: {container} reload failed: {(r.stderr or r.stdout).strip()}")
-    else:
+    if r.returncode == 0:
         log(f"{container}: reloaded")
+        return
+    log(f"WARN: {container} reload failed ({(r.stderr or r.stdout).strip()[:200]}); restarting it")
+    r = subprocess.run(["docker", "restart", container], capture_output=True, text=True)
+    if r.returncode:
+        log(f"ERROR: {container} restart failed: {r.stderr.strip()}")
+    else:
+        log(f"{container}: restarted")
 
 
 def worker_env(job, token, model):
@@ -348,7 +355,8 @@ def main():
     names = {name: g.get("description", "") for name, g in grants.items()}
     write(DATA / "app/network-names.json", json.dumps(names, indent=2, sort_keys=True) + "\n", 0o640, APP_GID)
     if squid_changed:
-        reload("squid", ["squid", "-k", "reconfigure"])
+        # The Ubuntu image doesn't put squid on docker exec's PATH.
+        reload("squid", ["/usr/sbin/squid", "-k", "reconfigure"])
     if caddy_changed:
         reload("caddy", ["caddy", "reload", "--config", "/etc/caddy/Caddyfile",
                          "--address", "unix//data/admin.sock"])
