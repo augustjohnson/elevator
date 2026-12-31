@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Starts a task: a live Claude Code session in the worker VM, on a fresh
+# clone of one repo, with the goal and the house rules as its first message.
+#
+#   elevator-task OWNER/REPO "goal"
+#   elevator-task --print OWNER/REPO "goal"   (no session; prints the result)
+#
+# From another computer:
+#   ssh -t elevator.lan /opt/elevator/bin/elevator-task OWNER/REPO "goal"
+#
+# Runs as anyone in the lxd group. The worker account must be a collaborator
+# on the repo. Each start and finish is logged: journalctl -t elevator-task
+set -euo pipefail
+
+PATH=/snap/bin:$PATH
+WORKER=${ELEVATOR_WORKER:-worker}
+
+mode=session
+if [[ ${1:-} == --print ]]; then
+  mode=print
+  shift
+fi
+if (( $# != 2 )) || [[ ! $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || [[ -z ${2//[[:space:]]/} ]]; then
+  echo "usage: elevator-task [--print] OWNER/REPO \"goal\"" >&2
+  exit 2
+fi
+repo=$1
+goal=$2
+
+# The task's name, from the time and the goal: 20261231-0715-add-a-readme.
+slug=$(printf '%s' "$goal" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' |
+  cut -c1-40 | sed 's/^-*//; s/-*$//')
+task=$(date +%Y%m%d-%H%M)-${slug:-task}
+dir=/home/ubuntu/tasks/$task
+
+in_worker() {
+  lxc exec "$WORKER" --user 1000 --group 1000 --cwd "$cwd" \
+    --env HOME=/home/ubuntu -- "$@"
+}
+
+cwd=/home/ubuntu
+in_worker git clone -q "http://elevator.lan:3000/$repo.git" "$dir"
+cwd=$dir
+in_worker git switch -q -c "$task"
+
+prompt=$(cat <<EOF
+Your task, in the repo $repo, cloned here on the branch $task:
+
+$goal
+
+How to work:
+- Work only in this clone. Commit on the branch $task with short, clear messages.
+- When it's ready, open a pull request with Gitea's AGit flow, then give me its link. Its checks run on their own.
+  git push origin HEAD:refs/for/main -o topic=$task -o title="..." -o description="..."
+- Don't change the checks that judge your work: .gitea/workflows/, tests, linter config or lockfiles. If the task needs that, stop and ask me.
+- Ask me before adding a package. You can reach only Gitea and the model; if you need another site, say which one and why.
+- Finish by saying what you changed, and what shows it works.
+EOF
+)
+
+logger -t elevator-task "start $task repo=$repo mode=$mode goal=$goal"
+status=0
+if [[ $mode == print ]]; then
+  in_worker claude -p "$prompt" --allowedTools "Bash(git *)" Read Write Edit Glob Grep || status=$?
+else
+  in_worker claude "$prompt" || status=$?
+fi
+logger -t elevator-task "end $task exit=$status"
+exit "$status"
