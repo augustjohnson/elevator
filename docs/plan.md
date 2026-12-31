@@ -87,6 +87,7 @@ A grant is one sentence with four parts: *this task* may *push code* to *the rec
 | Save notes | Delete data |  |
 | Push to its own branch | Change the checks |  |
 | Merge in an open repo | Merge in a gated repo |  |
+|  | Create a repo |  |
 
 1. No matching grant means no.
 2. The owner can answer a question with no, once, or for this task.

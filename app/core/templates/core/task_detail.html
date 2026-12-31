@@ -12,7 +12,7 @@
 {% for q in open %}
 <section class="pull">
   <h2>{% if q.kind == 'permission' %}May it do this?{% else %}Question{% endif %}</h2>
-  {% if q.kind == 'permission' %}<p><code>{{ q.action.tool }}</code>: <code style="white-space: pre-wrap">{% if q.action.input.command %}{{ q.action.input.command }}{% else %}{{ q.action.input }}{% endif %}</code></p>
+  {% if q.kind == 'permission' %}<p>{{ q.text }}</p><p><code>{{ q.action.tool }}</code>: <code style="white-space: pre-wrap">{% if q.action.input.command %}{{ q.action.input.command }}{% else %}{{ q.action.input }}{% endif %}</code></p>
   {% else %}<p style="white-space: pre-wrap">{{ q.text }}</p>{% endif %}
   {% if q.recommendation %}<p><strong>Recommends:</strong> {{ q.recommendation }}</p>{% endif %}
   {% if q.cost_of_being_wrong %}<p><strong>Cost of being wrong:</strong> {{ q.cost_of_being_wrong }}</p>{% endif %}
