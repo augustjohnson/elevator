@@ -355,8 +355,8 @@ def main():
     names = {name: g.get("description", "") for name, g in grants.items()}
     write(DATA / "app/network-names.json", json.dumps(names, indent=2, sort_keys=True) + "\n", 0o640, APP_GID)
     if squid_changed:
-        # The Ubuntu image doesn't put squid on docker exec's PATH.
-        reload("squid", ["/usr/sbin/squid", "-k", "reconfigure"])
+        # The Ubuntu image's Squid is squid-gnutls, by its full path.
+        reload("squid", ["/usr/sbin/squid-gnutls", "-k", "reconfigure"])
     if caddy_changed:
         reload("caddy", ["caddy", "reload", "--config", "/etc/caddy/Caddyfile",
                          "--address", "unix//data/admin.sock"])
