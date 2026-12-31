@@ -15,10 +15,13 @@
   table { border-collapse: collapse; width: 100%; font-size: .9rem; display: block; overflow-x: auto; }
   th, td { border-bottom: 1px solid var(--line); padding: .35rem .6rem; text-align: left; white-space: nowrap; }
   ul.reports { list-style: none; padding: 0; } ul.reports li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .good { color: #1a7f37; } .bad { color: #cf222e; }
+  section.pull { border-bottom: 1px solid var(--line); padding: .5rem 0 1rem; } section.pull h2 { font-size: 1.1rem; margin-bottom: .2rem; }
+  form { display: inline; } button { font: inherit; padding: .3rem .8rem; margin-right: .4rem; cursor: pointer; } button.secondary { opacity: .6; }
 </style>
 </head>
 <body><main>
-<header><a href="/reports/"><strong>Elevator</strong></a> <span><a href="/admin/">Admin</a></span></header>
+<header><a href="/reports/"><strong>Elevator</strong></a> <span><a href="/reports/">Reports</a> · <a href="/pulls/">Pull requests</a> · <a href="/admin/">Admin</a></span></header>
 {% block content %}{% endblock %}
 </main></body>
 </html>

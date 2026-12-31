@@ -51,6 +51,9 @@ services:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run bin/elevator-reconcile}
       DJANGO_DB: /data/db.sqlite3
       GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
+      # The app's own Gitea account, the only one that merges.
+      GITEA_URL: http://gitea:3000
+      GITEA_APP_TOKEN: ${GITEA_APP_TOKEN:-}
       TZ: ${TZ:-UTC}
     networks:
       services:

@@ -5,7 +5,12 @@ Every record stores who acted and when. Log entries are added, never edited
 or deleted: the model refuses, and so does the database itself (migration
 0002), so the rule holds whatever code touches it.
 """
+import re
+
 from django.db import models
+
+# owner/repo#number@commit, the one commit a merge grant covers.
+MERGE_TARGET = re.compile(r"[\w.-]+/[\w.-]+#\d+@[0-9a-f]{7,64}")
 
 
 class Stamped(models.Model):
@@ -67,11 +72,13 @@ class Grant(Stamped):
 
     class Action(models.TextChoices):
         REACH = "reach", "reach (a network grant)"
+        MERGE = "merge", "merge (a pull request at one commit)"
 
     task = models.ForeignKey(Task, on_delete=models.PROTECT, null=True, blank=True, related_name="grants")
     job = models.ForeignKey(Job, on_delete=models.CASCADE, null=True, blank=True, related_name="grants")
     action = models.CharField(max_length=100, choices=Action, default=Action.REACH)
-    target = models.CharField(max_length=200, help_text="For reach: a name from network.toml.")
+    target = models.CharField(max_length=200, help_text="For reach: a name from network.toml. "
+                              "For merge: owner/repo#number@commit.")
     expires = models.DateTimeField(null=True, blank=True,
                                    help_text="Empty: when the task ends, or for good for a job.")
     question = models.ForeignKey(Question, on_delete=models.PROTECT, null=True, blank=True,
@@ -79,9 +86,9 @@ class Grant(Stamped):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(
-                condition=models.Q(task__isnull=False, job__isnull=True) | models.Q(task__isnull=True, job__isnull=False),
-                name="grant_for_a_task_or_a_job"),
+            # A task's or a job's, or (for merges) the app's own: never both.
+            models.CheckConstraint(condition=~models.Q(task__isnull=False, job__isnull=False),
+                                   name="grant_not_for_both_a_task_and_a_job"),
         ]
 
     def clean(self):
@@ -89,15 +96,21 @@ class Grant(Stamped):
 
         from .grants import network_names
 
-        if (self.task_id is None) == (self.job_id is None):
-            raise ValidationError("A grant is for a task or a job, not both or neither.")
+        if self.task_id is not None and self.job_id is not None:
+            raise ValidationError("A grant is for a task or a job, not both.")
+        if self.action == self.Action.MERGE:
+            if not MERGE_TARGET.fullmatch(self.target):
+                raise ValidationError({"target": "A merge grant names owner/repo#number@commit."})
+            return
+        if self.task_id is None and self.job_id is None:
+            raise ValidationError("A network grant is for a task or a job.")
         names = network_names()
         if self.action == self.Action.REACH and names and self.target not in names:
             raise ValidationError({"target": f"No network grant named {self.target!r}. "
                                              f"There are: {', '.join(sorted(names))}."})
 
     def __str__(self):
-        who = self.job or f"task {self.task_id}"
+        who = self.job or (f"task {self.task_id}" if self.task_id else "the app")
         until = f" until {self.expires:%Y-%m-%d %H:%M}" if self.expires else ""
         return f"{who} may {self.action} {self.target}{until}"
 

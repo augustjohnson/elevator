@@ -344,6 +344,32 @@ Webhooks → System Webhooks → Add Webhook → Gitea**, with
 **Test Delivery** on the webhook's page should show a green tick, and a
 `gitea.push` entry in the app's log.
 
+## Merging
+
+Only the app merges into protected branches, through its own Gitea account,
+`elevator`: an ordinary user, not an admin, since admins skip branch
+protection. On http://elevator.lan/pulls/ the owner grants the merge of a
+pull request's exact head commit (it lasts 24 hours), then merges. The app
+refuses, and logs why, if there's no grant, if the head isn't the granted
+commit, or if the commit has no passing checks or a failing one. It asks
+Gitea to merge only if the head is still that commit, and a used grant is
+gone: a new commit needs a new grant. The owner keeps Gitea admin rights for
+emergencies; a merge made outside the app still shows up in its log.
+
+Make the account and put its token in `.env`, once:
+
+```
+sudo docker exec gitea gitea admin user create --username elevator --email elevator@elevator.lan --random-password --must-change-password=false >/dev/null
+t=$(sudo docker exec gitea gitea admin user generate-access-token --username elevator --token-name app --scopes write:repository --raw) && sudo sed -i '/^GITEA_APP_TOKEN=/d' /opt/elevator/.env && echo "GITEA_APP_TOKEN=$t" | sudo tee -a /opt/elevator/.env >/dev/null; unset t
+sudo bin/elevator-reconcile
+```
+
+Then for each repo the app merges in, in Gitea as the owner:
+
+- **Settings → Collaborators:** add `elevator` with **Write**.
+- **Settings → Branches → `main`:** merge whitelist `elevator` only, required
+  approvals 0 (approval is the grant in the app). Keep the push whitelist.
+
 ## Gitea accounts
 
 Registration is off, so accounts are made from the command line. The owner

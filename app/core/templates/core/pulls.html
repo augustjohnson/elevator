@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% block title %}Pull requests · Elevator{% endblock %}
+{% block content %}
+<h1>Pull requests</h1>
+{% for m in messages %}<p class="{% if m.tags == 'error' %}bad{% else %}good{% endif %}">{{ m }}</p>{% endfor %}
+{% if error %}<p class="bad">Can't list pull requests: {{ error }}</p>{% endif %}
+<p class="muted">A merge needs a grant for the pull request's exact head commit, and passing checks for it.
+A new commit needs a new grant. Only the app's Gitea account can merge.</p>
+{% for r in rows %}
+<section class="pull">
+  <h2><a href="{{ r.pr.html_url }}">{{ r.repo }}#{{ r.pr.number }}</a> {{ r.pr.title }}</h2>
+  <p class="muted">by {{ r.pr.user.login }} · head <code>{{ r.sha|slice:":10" }}</code> into {{ r.pr.base.ref }}</p>
+  <ul>
+    {% for e in r.checks %}<li class="{% if e.result == 'pass' %}good{% elif e.result == 'fail' %}bad{% endif %}">{{ e.result }}: {{ e.claim }}</li>
+    {% empty %}<li class="muted">No checks for this commit yet.</li>{% endfor %}
+  </ul>
+  {% if r.grant %}
+    <p class="good">Granted until {{ r.grant.expires|date:"j M, H:i" }}.</p>
+  {% else %}
+    <form method="post" action="{% url 'pull-grant' r.owner r.name r.pr.number %}">{% csrf_token %}
+      <input type="hidden" name="sha" value="{{ r.sha }}">
+      <button>Grant merge of this commit</button></form>
+  {% endif %}
+  <form method="post" action="{% url 'pull-merge' r.owner r.name r.pr.number %}">{% csrf_token %}
+    <button{% if not r.grant or not r.passing %} class="secondary"{% endif %}>Merge</button></form>
+</section>
+{% empty %}
+{% if not error %}<p class="muted">No open pull requests.</p>{% endif %}
+{% endfor %}
+{% endblock %}

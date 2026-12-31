@@ -262,11 +262,14 @@ class Grants(TestCase):
         self.job.delete()
         self.assertEqual(self.exported(), {})
 
-    def test_a_grant_is_for_a_task_or_a_job(self):
+    def test_a_network_grant_is_for_a_task_or_a_job(self):
         with self.assertRaises(ValidationError):
             Grant(target="model", actor="august").full_clean()
+
+    def test_never_both(self):
+        task = Task.objects.create(goal="g", repo="august/scratch", actor="august")
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Grant.objects.create(target="model", actor="august")
+            Grant.objects.create(task=task, job=self.job, target="model", actor="august")
 
     def test_only_network_names_that_exist(self):
         with self.assertRaises(ValidationError):
@@ -305,3 +308,126 @@ class Grants(TestCase):
         self.assertEqual(jobs["router-jobs"]["network"], [{"name": "python-packages", "expires": None}])
         call_command("import_jobs", stdin=io.StringIO(toml), stdout=io.StringIO())
         self.assertEqual(Grant.objects.count(), 2)
+
+
+from unittest import mock
+
+from . import giteaapi, merging
+
+REPO, PR, OLD, NEW = "august/scratch", 2, "a" * 40, "b" * 40
+
+
+def pr(sha):
+    return {"number": PR, "title": "Add goodbye.txt", "head": {"sha": sha}, "base": {"ref": "main", "repo": {"full_name": REPO}},
+            "user": {"login": "worker"}, "html_url": f"http://elevator.lan:3000/{REPO}/pulls/{PR}"}
+
+
+@override_settings(JOBS_EXPORT=str(EXPORT), NETWORK_NAMES=str(NAMES))
+class Merging(TestCase):
+    """Step 6: a merge without a grant fails, and so does a merge after the code changes."""
+
+    def setUp(self):
+        self.owner = User.objects.create_superuser("august", password="x")
+        self.head = OLD
+        patcher = mock.patch.multiple(giteaapi, pull=mock.DEFAULT, merge=mock.DEFAULT, open_pulls=mock.DEFAULT)
+        self.gitea = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.gitea["pull"].side_effect = lambda repo, number: pr(self.head)
+        self.gitea["open_pulls"].side_effect = lambda: [pr(self.head)]
+
+    def passing(self, sha):
+        Evidence.objects.create(claim=f"{REPO}: checks / test (pull_request) passes", commit=sha,
+                                result="pass", actor="gitea:checks")
+
+    def refused(self, reason):
+        with self.assertRaisesRegex(merging.Refused, reason):
+            merging.merge(REPO, PR, self.owner)
+        self.gitea["merge"].assert_not_called()
+        self.assertTrue(LogEntry.objects.filter(event="merge.refused").exists())
+
+    def test_without_a_grant_it_fails(self):
+        self.passing(OLD)
+        self.refused("No grant")
+
+    def test_after_the_code_changes_it_fails(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        self.head = NEW
+        self.passing(NEW)
+        self.refused("code changed after the grant")
+
+    def test_with_a_grant_and_passing_checks_it_merges_that_commit(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        merging.merge(REPO, PR, self.owner)
+        self.gitea["merge"].assert_called_once_with(REPO, PR, OLD)
+        self.assertTrue(LogEntry.objects.filter(event="merge.done", actor="august").exists())
+
+    def test_a_grant_covers_one_merge(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        merging.merge(REPO, PR, self.owner)
+        self.assertFalse(Grant.objects.filter(action="merge").exists())
+        self.assertTrue(LogEntry.objects.filter(event="grant.used").exists())
+
+    def test_a_failed_check_stops_it(self):
+        self.passing(OLD)
+        Evidence.objects.create(claim=f"{REPO}: lint passes", commit=OLD, result="fail", actor="gitea")
+        merging.give(REPO, PR, OLD, self.owner)
+        self.refused("check failed")
+
+    def test_no_checks_stops_it(self):
+        merging.give(REPO, PR, OLD, self.owner)
+        self.refused("No passing checks")
+
+    def test_another_repos_evidence_doesnt_count(self):
+        Evidence.objects.create(claim="august/other: test passes", commit=OLD, result="pass", actor="gitea")
+        merging.give(REPO, PR, OLD, self.owner)
+        self.refused("No passing checks")
+
+    def test_an_expired_grant_doesnt_count(self):
+        self.passing(OLD)
+        g = merging.give(REPO, PR, OLD, self.owner)
+        Grant.objects.filter(pk=g.pk).update(expires=timezone.now() - dt.timedelta(minutes=1))
+        self.refused("No grant")
+
+    def test_granting_needs_the_commit_you_saw(self):
+        self.head = NEW
+        with self.assertRaisesRegex(merging.Refused, "since you looked"):
+            merging.give(REPO, PR, OLD, self.owner)
+        self.assertFalse(Grant.objects.exists())
+
+    def test_gitea_refusing_is_a_refusal(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        self.gitea["merge"].side_effect = giteaapi.GiteaError("Gitea said 405: head changed")
+        with self.assertRaisesRegex(merging.Refused, "Gitea didn't merge"):
+            merging.merge(REPO, PR, self.owner)
+        self.assertTrue(Grant.objects.filter(action="merge").exists())
+
+    def test_a_merge_grant_names_one_commit(self):
+        with self.assertRaises(ValidationError):
+            Grant(action="merge", target="august/scratch#2", actor="august").full_clean()
+        Grant(action="merge", target=f"august/scratch#2@{OLD}", actor="august").full_clean()
+
+    def test_merge_grants_arent_exported_as_network_grants(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        self.assertEqual(json.loads(EXPORT.read_text())["jobs"], {})
+
+    def test_the_page_is_for_the_owner_only(self):
+        self.client.force_login(User.objects.create_user("someone", password="x"))
+        self.assertEqual(self.client.get("/pulls/").status_code, 302)
+        self.assertEqual(self.client.post(f"/pulls/august/scratch/{PR}/merge/").status_code, 302)
+        self.gitea["merge"].assert_not_called()
+
+    def test_the_page_grants_and_merges(self):
+        self.passing(OLD)
+        self.client.force_login(self.owner)
+        page = self.client.get("/pulls/")
+        self.assertContains(page, "august/scratch#2")
+        self.assertContains(page, "Grant merge of this commit")
+        self.client.post(f"/pulls/august/scratch/{PR}/grant/", {"sha": OLD})
+        self.assertContains(self.client.get("/pulls/"), "Granted until")
+        self.client.post(f"/pulls/august/scratch/{PR}/merge/")
+        self.gitea["merge"].assert_called_once_with(REPO, PR, OLD)
