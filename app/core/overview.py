@@ -50,7 +50,7 @@ def pulls():
             granted = merging.live_grants(repo, pr["number"]).filter(target=merging.target(repo, pr["number"], sha)).exists()
             if passing and granted:
                 ready += 1
-            elif passing:
+            elif passing and not merging.denial(repo, pr["number"], sha):
                 awaiting += 1
         value = {"open": len(found), "ready": ready, "awaiting_grant": awaiting, "error": None}
     _pulls_cache.update(at=time.monotonic(), value=value)

@@ -415,8 +415,52 @@ class Merging(TestCase):
         merging.give(REPO, PR, OLD, self.owner)
         self.assertEqual(json.loads(EXPORT.read_text())["jobs"], {})
 
+    def test_deny_is_logged_with_the_reason_and_stops_a_merge(self):
+        self.passing(OLD)
+        merging.deny(REPO, PR, OLD, self.owner, "needs a test")
+        e = LogEntry.objects.get(event="merge.denied")
+        self.assertEqual((e.actor, e.details["reason"], e.details["commit"]), ("august", "needs a test", OLD))
+        self.assertIsNotNone(merging.denial(REPO, PR, OLD))
+        self.refused("No grant")
+
+    def test_deny_takes_back_a_grant(self):
+        self.passing(OLD)
+        merging.give(REPO, PR, OLD, self.owner)
+        merging.deny(REPO, PR, OLD, self.owner, "")
+        self.assertFalse(Grant.objects.filter(action="merge").exists())
+        self.refused("No grant")
+
+    def test_a_new_commit_asks_again(self):
+        merging.deny(REPO, PR, OLD, self.owner, "no")
+        self.assertIsNone(merging.denial(REPO, PR, NEW))
+
+    def test_granting_after_all_overrides_a_denial(self):
+        self.passing(OLD)
+        merging.deny(REPO, PR, OLD, self.owner, "no")
+        merging.give(REPO, PR, OLD, self.owner)
+        self.assertIsNone(merging.denial(REPO, PR, OLD))
+        merging.merge(REPO, PR, self.owner)
+        self.gitea["merge"].assert_called_once_with(REPO, PR, OLD)
+
+    def test_denying_needs_the_commit_you_saw(self):
+        self.head = NEW
+        with self.assertRaisesRegex(merging.Refused, "since you looked"):
+            merging.deny(REPO, PR, OLD, self.owner, "")
+        self.assertFalse(LogEntry.objects.filter(event="merge.denied").exists())
+
+    def test_the_page_denies(self):
+        self.passing(OLD)
+        self.client.force_login(self.owner)
+        self.client.post(f"/pulls/august/scratch/{PR}/deny/", {"sha": OLD, "reason": "not yet"})
+        page = self.client.get("/pulls/")
+        self.assertContains(page, "Denied")
+        self.assertContains(page, "not yet")
+        self.assertContains(page, "Grant it after all")
+        self.assertNotContains(page, ">Deny</button>")
+
     def test_the_page_is_for_the_owner_only(self):
         self.client.force_login(User.objects.create_user("someone", password="x"))
+        self.assertEqual(self.client.post(f"/pulls/august/scratch/{PR}/deny/", {"sha": OLD}).status_code, 302)
         self.assertEqual(self.client.get("/pulls/").status_code, 302)
         self.assertEqual(self.client.post(f"/pulls/august/scratch/{PR}/merge/").status_code, 302)
         self.gitea["merge"].assert_not_called()
@@ -668,6 +712,13 @@ class Overview(TestCase):
             expires=timezone.now() + dt.timedelta(hours=1))
         d = self.json()
         self.assertEqual((d["pulls"]["awaiting_grant"], d["pulls"]["ready"]), (0, 1))
+
+    def test_a_denied_pull_request_isnt_waiting_on_you(self):
+        Evidence.objects.create(claim=f"{REPO}: checks passes", commit=OLD, result="pass", actor="gitea")
+        with mock.patch.object(giteaapi, "pull", return_value=pr(OLD)):
+            merging.deny(REPO, PR, OLD, self.owner, "no")
+        d = self.json()
+        self.assertEqual((d["pulls"]["awaiting_grant"], d["pulls"]["ready"], d["pulls"]["state"]), (0, 0, "idle"))
 
     def test_gitea_down_is_shown_not_hidden(self):
         self.open_pulls.side_effect = giteaapi.GiteaError("can't reach Gitea")

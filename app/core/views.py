@@ -49,7 +49,7 @@ def pulls(request):
         grant = merging.live_grants(repo, pr["number"]).filter(target=merging.target(repo, pr["number"], sha)).first()
         rows.append({"repo": repo, "owner": repo.split("/")[0], "name": repo.split("/")[1], "pr": pr, "sha": sha,
                      "checks": checks, "passing": checks.filter(result="pass").exists() and not checks.filter(result="fail").exists(),
-                     "grant": grant})
+                     "grant": grant, "denied": merging.denial(repo, pr["number"], sha)})
     return render(request, "core/pulls.html", {"rows": rows, "error": error})
 
 
@@ -59,6 +59,9 @@ def _act(request, owner, name, number, action):
         if action == "grant":
             merging.give(repo, number, request.POST.get("sha", ""), request.user)
             messages.success(request, f"Granted: the app may merge {repo}#{number} at this commit.")
+        elif action == "deny":
+            merging.deny(repo, number, request.POST.get("sha", ""), request.user, request.POST.get("reason", "").strip())
+            messages.success(request, f"Denied {repo}#{number} at this commit. A new commit will ask again.")
         else:
             merging.merge(repo, number, request.user)
             messages.success(request, f"Merged {repo}#{number}.")
@@ -71,6 +74,12 @@ def _act(request, owner, name, number, action):
 @require_POST
 def pull_grant(request, owner, name, number):
     return _act(request, owner, name, number, "grant")
+
+
+@owner_only
+@require_POST
+def pull_deny(request, owner, name, number):
+    return _act(request, owner, name, number, "deny")
 
 
 @owner_only
