@@ -187,6 +187,25 @@ it. A running VM named after the job gets the token and proxy settings, for
 Caddy also serves Gitea on port 3000, for the home network and workers. Gitea
 itself listens on `127.0.0.1:3001` only.
 
+## The router's log
+
+The OpenWrt router sends its log to this machine over syslog, UDP port 514.
+rsyslog accepts it only from the default gateway, the router's own address,
+and writes it to `/srv/elevator/router-logs/router.log`, not the system log.
+It's rotated daily and kept 30 days. `bin/elevator-reconcile` installs the
+rsyslog and logrotate settings from `host/rsyslog/` and `host/logrotate/`.
+
+On the router, in LuCI: **System → System → Logging**, set **External system
+log server** to this machine's address, port `514`, protocol UDP.
+
+| What | Command |
+|---|---|
+| Watch it arrive | `tail -f /srv/elevator/router-logs/router.log` |
+| Older days | `ls /srv/elevator/router-logs/` |
+
+The log isn't in the nightly backup. Only the `router-jobs` VM sees it, as a
+read-only mount, and agents never do.
+
 ## Backups
 
 `bin/elevator-backup` runs nightly at 23:40 and archives what can't be

@@ -38,6 +38,7 @@ August has settled these. Implementation should not reopen them.
 - Network access is granted by name, per job. Each name lists the hosts it allows, and a job reaches only the names it was granted. The first names are `gitea`, `model`, `python-packages`, `node-packages` and `github-read`.
 - Network grants are enforced outside the worker. Its network reaches only Gitea and two proxies on the machine: one allows only the job’s granted hosts and logs every request, the other adds the model key, so the key never enters the worker.
 - LXD runs the worker virtual machines. The agent and the checks that judge its work run in separate ones, so the agent can’t tamper with the results.
+- The first job is a deterministic analysis of the router’s log: a scheduled workflow, not a session, so no model reads it and it never leaves the house. The router sends its log to the machine, which accepts it only from the router. The workflow runs in its own VM, `router-jobs`, whose runner serves only the `router-analysis` repo and sees the log as a read-only mount. Agents never read the router’s log: `worker` isn’t a collaborator on that repo, and the log is mounted nowhere else.
 - Inference uses the owner’s Claude Pro subscription, through Claude Code. The model proxy holds the subscription token. Workers share its usage limits with the owner’s own use, and there is no per-request cost to cap.
 - Versions are plain numbers, with no codenames.
 
@@ -52,6 +53,7 @@ August has settled these. Implementation should not reopen them.
 | OS | Ubuntu Server 26.04 LTS |
 | BIOS | SVM Mode on, AC BACK set to Always On, ErP off |
 | Network | Wired, with a static lease and DNS name on the OpenWrt router |
+| Router log | Received over syslog (UDP 514) from the router only, in `/srv/elevator/router-logs/`, kept 30 days |
 
 The router rejects everything inbound from the internet, on IPv4 and IPv6, with no port forwards. The machine runs no firewall of its own. Devices on the home network can all reach each other, so a worker's isolation must come from the machine, not the router.
 
@@ -182,12 +184,11 @@ Each step ends with a test. Don’t start the next one until it passes.
 - A family interface, possibly called El
 - Several agents working together
 - Suggested rules based on past answers
-- Router log analysis, which is a separate project; workers must not be able to read those logs
 
 ## Open questions
 
 - [x] What are the machine’s CPU, memory and disk? See [The machine](#the-machine).
-- [ ] Which small repo goes first?
+- [x] Which small repo goes first? `router-analysis`, for the router’s log.
 - [x] What is the monthly cap on model spending? None: the Pro subscription’s usage limits are the cap.
 - [ ] Should every new package ask first, or only ones that ship to users?
 - [ ] Which network grants does a job get by default? `gitea` always; should `model` be default too?
