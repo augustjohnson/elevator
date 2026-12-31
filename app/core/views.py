@@ -95,7 +95,8 @@ from .models import LogEntry, Question, Task
 @owner_only
 def task_list(request):
     if request.method == "POST":
-        repo = request.POST.get("repo", "").strip()
+        # Gitea shows a repo as "owner / name"; its names never have spaces.
+        repo = "".join(request.POST.get("repo", "").split())
         goal = request.POST.get("goal", "").strip()
         if not (repo.count("/") == 1 and goal):
             messages.error(request, "A task needs a repo (owner/name) and a goal.")
@@ -108,8 +109,14 @@ def task_list(request):
         found, error = giteaapi.repos(), None
     except giteaapi.GiteaError as e:
         found, error = [], str(e)
-    repos = {r["full_name"]: {"name": r["full_name"], "url": r["html_url"], "description": r["description"], "tasks": []}
-             for r in found}
+    repos = {}
+    for r in found:
+        try:
+            merges = giteaapi.merges(r)
+        except giteaapi.GiteaError:
+            merges = None
+        repos[r["full_name"]] = {"name": r["full_name"], "url": r["html_url"], "description": r["description"],
+                                 "branch": r["default_branch"], "merges": merges, "tasks": []}
     for t in Task.objects.order_by("-updated")[:200]:
         repos.setdefault(t.repo, {"name": t.repo, "url": "", "description": "", "tasks": [], "gone": not error})
         repos[t.repo]["tasks"].append(t)
