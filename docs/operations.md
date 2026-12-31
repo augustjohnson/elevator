@@ -167,6 +167,40 @@ it. A running VM named after the job gets the token and proxy settings, for
 Caddy also serves Gitea on port 3000, for the home network and workers. Gitea
 itself listens on `127.0.0.1:3001` only.
 
+## Backups
+
+`bin/elevator-backup` runs nightly at 23:40 and archives what can't be
+rebuilt from this repo: Gitea's data (repos, database, config), `.env`,
+`jobs.toml` and the job tokens. Gitea stops for a few seconds while it does.
+The worker VMs and proxy rules rebuild from the repo, so they aren't in it.
+
+- **Here:** `/srv/elevator/backups/`, kept 7 days, each with a `.sha256`.
+- **Off the machine:** copied to `BACKUP_TARGET` in `.env` with rsync over
+  SSH, using root's key `/root/.ssh/elevator-backup`, and checked against
+  the original. It never overwrites or deletes anything there, so the other
+  machine's snapshots decide how long copies are kept.
+- **Run one now:** `sudo bin/elevator-backup`. Its log line is in
+  `journalctl -t elevator`.
+
+The archive holds `.env`, so it contains Gitea's secret key and the Claude
+token. Keep the backup folder readable by the backup account only.
+
+### Restoring on a new machine
+
+1. Install Ubuntu Server, clone this repo to `/opt/elevator` and run
+   `sudo host/setup.sh` (it creates a fresh `.env` and an empty Gitea).
+2. Stop Gitea and put the backup in place of the fresh files:
+
+   ```
+   cd /opt/elevator && sudo docker compose stop gitea
+   sudo rm -rf /srv/elevator/gitea
+   sudo tar -xzf elevator-2026-12-31-2340.tar.gz -C /
+   sudo bin/elevator-reconcile
+   ```
+
+3. Run `sudo bin/elevator-build-worker`, copy the workers again (see Worker
+   VMs), and run `sudo bin/elevator-grants`. Setup already made their network.
+
 ## Gitea accounts
 
 Registration is off, so accounts are made from the command line. The owner
