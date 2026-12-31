@@ -2,7 +2,8 @@
 # Nightly (from /etc/cron.d/elevator): back up what can't be rebuilt from
 # this repo, and copy it to another machine.
 #
-#   Gitea's data (repos, database, config), .env, jobs.toml and job tokens.
+#   Gitea's data (repos, database, config), the app's database, .env,
+#   jobs.toml and job tokens.
 #
 # Everything else rebuilds: host/setup.sh, bin/elevator-build-worker and
 # bin/elevator-grants. Archives stay here for KEEP_DAYS and are copied to
@@ -33,16 +34,20 @@ archive=$LOCAL/$name
 
 # Only what exists: jobs.toml and tokens appear once there are jobs.
 paths=()
-for p in "$REPO/.env" "$DATA/gitea" "$DATA/jobs.toml" "$DATA/grants"; do
+for p in "$REPO/.env" "$DATA/gitea" "$DATA/app" "$DATA/jobs.toml" "$DATA/grants"; do
   [[ -e $p ]] && paths+=("${p#/}")
 done
 
-# Gitea stops for a moment so its SQLite database is consistent.
-running=$(docker inspect -f '{{.State.Running}}' gitea 2>/dev/null || echo false)
-[[ $running == true ]] && docker compose stop -t 30 gitea >/dev/null 2>&1
+# Gitea and the app stop for a moment so their SQLite databases are consistent.
+stopped=()
+for service in gitea app; do
+  if [[ $(docker inspect -f '{{.State.Running}}' "$service" 2>/dev/null) == true ]]; then
+    docker compose stop -t 30 "$service" >/dev/null 2>&1 && stopped+=("$service")
+  fi
+done
 (umask 077 && tar -czf "$archive.tmp" -C / "${paths[@]}")
 status=$?
-[[ $running == true ]] && docker compose start gitea >/dev/null 2>&1
+(( ${#stopped[@]} )) && docker compose start "${stopped[@]}" >/dev/null 2>&1
 if (( status )); then
   rm -f "$archive.tmp"
   log "ERROR: making the archive failed"

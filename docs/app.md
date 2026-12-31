@@ -1,0 +1,46 @@
+# The app
+
+Django, in `app/`. It decides and remembers; Gitea stores code and runs
+workflows (see "Django and Gitea" in `docs/plan.md`). It's built in slices:
+each one is usable on its own, and the question and permission screens wait
+until there's real use to design them from.
+
+## How it runs
+
+| Part | Choice |
+| --- | --- |
+| Where | A fourth compose service, `app`, at `http://elevator.lan/` (Caddy on port 80, Django on `127.0.0.1:8000`) |
+| Image | Built on the machine from `app/Dockerfile`: the newest Python image, and the newest Django, gunicorn and WhiteNoise from PyPI |
+| Updates | The hourly reconcile rebuilds it with the code it just pulled, and from scratch once a day for new versions |
+| Data | SQLite at `/srv/elevator/app/db.sqlite3`. Migrations run on every start |
+| Safety | Snapshotted before a new image, in the nightly backup, and health-checked after each reconcile |
+| Settings | From `.env`: `DJANGO_SECRET_KEY` (generated once) and `TZ` (the machine's time zone) |
+
+## Who signs in
+
+One owner account, made on the machine (`docs/operations.md`). It's served
+over plain HTTP, so it's for the home network only, like everything else here.
+Reaching it away from home is still an open question in the plan.
+
+## What it stores
+
+The plan's five records: Task, Grant, Question, Evidence and Log entry. Each
+stores who acted and when. Log entries are added, never edited or deleted:
+the model refuses, and SQLite triggers make the database refuse too, even raw
+SQL. A test fails if a later migration loses the triggers.
+
+## Slices
+
+1. **The skeleton.** *This one.* The app running, the five records in
+   Django's admin, the append-only log, backups and updates.
+2. **Workflow results.** An API that workflows call with their runner's job
+   token, which can report results but never grant or answer. The router
+   report posts its daily result, and the app shows it.
+3. **Gitea's webhooks.** Pull requests, pushes and finished runs, checked by
+   signature, logged, and turned into evidence.
+4. **Grants.** The app takes over `jobs.toml` and the job tokens from
+   `bin/elevator-grants`, as Grant records.
+5. **Merging.** The app's Gitea account becomes the only one that merges, and
+   only with a grant for that exact commit (step 6's test).
+6. **Sessions and questions.** Tasks run through the Agent SDK, pause on a
+   question, and resume (step 7).

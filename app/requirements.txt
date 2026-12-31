@@ -1,0 +1,4 @@
+# The newest of each, from PyPI. The image is rebuilt from scratch every day.
+django
+gunicorn
+whitenoise
