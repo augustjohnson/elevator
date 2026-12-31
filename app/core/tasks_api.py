@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 
 from . import tasks
 from .api import job_for
-from .models import Task
+from .models import Heartbeat, Task
 
 
 def worker_only(view):
@@ -40,6 +40,7 @@ def started(request, job, data):
 
 @worker_only
 def next_task(request, job, data):
+    Heartbeat.beat("runner")
     return JsonResponse({"task": tasks.claim(job)})
 
 

@@ -615,3 +615,100 @@ class Sessions(TestCase):
     def test_pages_are_for_the_owner_only(self):
         self.client.force_login(User.objects.create_user("someone", password="x"))
         self.assertEqual(self.client.get("/tasks/").status_code, 302)
+
+
+from . import overview as overview_logic
+from .models import Heartbeat
+
+
+@override_settings(JOB_TOKENS=TASK_TOKENS.name, JOBS_EXPORT=str(EXPORT), NETWORK_NAMES=str(NAMES))
+class Overview(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_superuser("august", password="x")
+        overview_logic._pulls_cache.update(at=0.0, value=None)
+        patcher = mock.patch.object(giteaapi, "open_pulls", return_value=[pr(OLD)])
+        self.open_pulls = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def json(self):
+        self.client.force_login(self.owner)
+        overview_logic._pulls_cache.update(at=0.0, value=None)
+        return self.client.get("/overview.json").json()
+
+    def test_for_the_owner_only(self):
+        self.client.force_login(User.objects.create_user("someone", password="x"))
+        self.assertEqual(self.client.get("/").status_code, 302)
+        self.assertEqual(self.client.get("/overview.json").status_code, 302)
+
+    def test_tasks_waiting_on_you(self):
+        task = Task.objects.create(goal="g", repo=REPO, actor="august", status="waiting")
+        Question.objects.create(task=task, text="Which?", actor="worker")
+        d = self.json()
+        self.assertEqual((d["waiting"]["count"], d["waiting"]["state"], d["waiting"]["task"]), (1, "attention", task.pk))
+        self.assertEqual(d["tasks"]["waiting"], 1)
+
+    def test_nothing_waiting(self):
+        self.assertEqual(self.json()["waiting"]["state"], "idle")
+
+    def test_the_runner_is_alive_while_it_asks_for_work(self):
+        self.assertEqual(self.json()["runner"]["state"], "bad")
+        self.client.post("/api/tasks/next", "{}", content_type="application/json",
+                         headers={"Authorization": f"Bearer {WORKER_TOKEN}"})
+        self.assertEqual(self.json()["runner"]["state"], "ok")
+        Heartbeat.objects.filter(name="runner").update(seen=timezone.now() - dt.timedelta(minutes=5))
+        self.assertEqual(self.json()["runner"]["state"], "bad")
+
+    def test_pull_requests_to_grant(self):
+        Evidence.objects.create(claim=f"{REPO}: checks passes", commit=OLD, result="pass", actor="gitea")
+        d = self.json()
+        self.assertEqual((d["pulls"]["open"], d["pulls"]["awaiting_grant"], d["pulls"]["ready"], d["pulls"]["state"]),
+                         (1, 1, 0, "attention"))
+        Grant.objects.create(
+            action="merge", target=merging.target(REPO, PR, OLD), actor="august",
+            expires=timezone.now() + dt.timedelta(hours=1))
+        d = self.json()
+        self.assertEqual((d["pulls"]["awaiting_grant"], d["pulls"]["ready"]), (0, 1))
+
+    def test_gitea_down_is_shown_not_hidden(self):
+        self.open_pulls.side_effect = giteaapi.GiteaError("can't reach Gitea")
+        d = self.json()
+        self.assertEqual((d["pulls"]["open"], d["pulls"]["state"], d["gitea"]["state"]), (None, "bad", "bad"))
+
+    def test_a_late_report_is_shown(self):
+        self.assertEqual(self.json()["report"]["state"], "bad")
+        Report.objects.create(job="router-jobs", actor="router-jobs", name="router-daily", body="x")
+        self.assertEqual(self.json()["report"]["state"], "ok")
+
+    def test_the_page_renders_the_diagrams_with_live_values(self):
+        task = Task.objects.create(goal="g", repo=REPO, actor="august", status="waiting")
+        Question.objects.create(task=task, text="Which?", actor="worker")
+        Job.objects.create(name="router-jobs", actor="august")
+        self.client.force_login(self.owner)
+        page = self.client.get("/").content.decode()
+        self.assertIn("A task, start to finish", page)
+        self.assertIn('data-v="waiting.count">1<', page)
+        self.assertIn("1</span> waiting on you", page)
+        self.assertIn("router-jobs", page)
+        self.assertEqual(page.count("<svg"), 4)
+        self.assertIn('id="overview-data"', page)
+
+    def test_jobs_with_their_grants_status_and_expiry(self):
+        NAMES.write_text(json.dumps({"gitea": {"description": "", "hosts": []},
+                                     "model": {"description": "Inference", "hosts": []},
+                                     "python-packages": {"description": "PyPI", "hosts": ["pypi.org"]}}))
+        self.addCleanup(NAMES.write_text, json.dumps({"gitea": "", "model": "Inference", "python-packages": "PyPI"}))
+        worker = Job.objects.create(name="worker", actor="august")
+        reporter = Job.objects.create(name="router-jobs", actor="august")
+        Grant.objects.create(job=worker, target="model", actor="august")
+        Grant.objects.create(job=reporter, target="python-packages", actor="august",
+                             expires=timezone.now() + dt.timedelta(hours=2))
+        Report.objects.create(job="router-jobs", actor="router-jobs", name="router-daily", body="x")
+        d = self.json()
+        jobs = {j["name"]: j for j in d["jobs"]}
+        self.assertEqual(jobs["worker"]["network"], ["model"])
+        self.assertEqual(jobs["worker"]["status"]["state"], "bad")
+        self.assertEqual(jobs["router-jobs"]["status"]["state"], "ok")
+        self.assertIn("python-packages", jobs["router-jobs"]["until"])
+        self.assertEqual(list(d["names"]), ["gitea", "model", "python-packages"])
+        self.assertEqual(d["names"]["python-packages"]["leads"], "pypi.org")
+        self.assertEqual(d["names"]["model"]["leads"], "Anthropic, through the model proxy")

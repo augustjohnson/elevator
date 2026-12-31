@@ -1,12 +1,12 @@
 from django.contrib import admin
 from django.http import HttpResponse
 from django.urls import path
-from django.views.generic import RedirectView
 
 from core import api, gitea, tasks_api, views
 
 urlpatterns = [
-    path("", RedirectView.as_view(url="/tasks/")),
+    path("", views.overview, name="overview"),
+    path("overview.json", views.overview_json, name="overview-json"),
     path("reports/", views.report_list, name="reports"),
     path("reports/<int:pk>/", views.report_detail, name="report"),
     path("pulls/", views.pulls, name="pulls"),

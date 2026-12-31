@@ -351,8 +351,9 @@ def main():
     caddy_changed = write(DATA / "caddy/etc/Caddyfile", caddyfile(jobs, tokens))
     hashes = {job: hashlib.sha256(tokens[job]["token"].encode()).hexdigest() for job in jobs}
     write(DATA / "app/job-tokens.json", json.dumps(hashes, indent=2) + "\n", 0o640, APP_GID)
-    # The names the app may grant, from network.toml.
-    names = {name: g.get("description", "") for name, g in grants.items()}
+    # The names the app may grant, from network.toml, with what each reaches.
+    names = {name: {"description": g.get("description", ""), "hosts": g.get("hosts", [])}
+             for name, g in grants.items()}
     write(DATA / "app/network-names.json", json.dumps(names, indent=2, sort_keys=True) + "\n", 0o640, APP_GID)
     if squid_changed:
         # The Ubuntu image's Squid is squid-gnutls, by its full path.

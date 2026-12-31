@@ -16,12 +16,19 @@ from django.conf import settings
 from django.utils import timezone
 
 
-def network_names():
-    """{name: description} from network.toml, or {} if not written yet."""
+def network_info():
+    """{name: {description, hosts}} from network.toml, or {} if not written
+    yet. (An older bin/elevator-grants wrote {name: description}.)"""
     try:
-        return json.loads(Path(settings.NETWORK_NAMES).read_text())
+        data = json.loads(Path(settings.NETWORK_NAMES).read_text())
     except (OSError, ValueError):
         return {}
+    return {name: (v if isinstance(v, dict) else {"description": v, "hosts": []}) for name, v in data.items()}
+
+
+def network_names():
+    """{name: description} from network.toml, or {} if not written yet."""
+    return {name: v.get("description", "") for name, v in network_info().items()}
 
 
 def export():
