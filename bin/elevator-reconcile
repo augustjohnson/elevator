@@ -32,7 +32,8 @@ sync_file host/logrotate/elevator-router /etc/logrotate.d/elevator-router
 # router's address comes from the route table, not this public repo.
 router=$(ip -4 route show default | awk '{print $3; exit}')
 if [[ $router =~ ^[0-9.]+$ ]]; then
-  install -d -o syslog -g adm -m 0750 "${ELEVATOR_DATA:-/srv/elevator}/router-logs"
+  # Under /var/log: Ubuntu's AppArmor profile lets rsyslog write only there.
+  install -d -o syslog -g adm -m 0750 /var/log/router
   rendered=$(mktemp)
   sed "s/@ROUTER@/$router/" host/rsyslog/30-router.conf > "$rendered"
   if ! cmp -s "$rendered" /etc/rsyslog.d/30-router.conf; then

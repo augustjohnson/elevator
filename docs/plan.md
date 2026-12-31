@@ -53,7 +53,7 @@ August has settled these. Implementation should not reopen them.
 | OS | Ubuntu Server 26.04 LTS |
 | BIOS | SVM Mode on, AC BACK set to Always On, ErP off |
 | Network | Wired, with a static lease and DNS name on the OpenWrt router |
-| Router log | Received over syslog (UDP 514) from the router only, in `/srv/elevator/router-logs/`, kept 30 days |
+| Router log | Received over syslog (UDP 514) from the router only, in `/var/log/router/`, kept 30 days |
 
 The router rejects everything inbound from the internet, on IPv4 and IPv6, with no port forwards. The machine runs no firewall of its own. Devices on the home network can all reach each other, so a worker's isolation must come from the machine, not the router.
 
