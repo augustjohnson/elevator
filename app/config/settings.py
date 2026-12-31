@@ -77,3 +77,11 @@ STORAGES = {
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+LOGIN_URL = "/admin/login/"
+
+# SHA-256 hashes of each job's token, written by bin/elevator-grants. A job
+# signs in to the API with its token as a bearer token.
+JOB_TOKENS = os.environ.get("DJANGO_JOB_TOKENS", "/data/job-tokens.json")
+# The most a report may hold.
+MAX_REPORT_BYTES = 1_000_000

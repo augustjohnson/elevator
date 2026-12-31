@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Elevator{% endblock %}</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #e5e5ea; --link: #0a58ca; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f7; --muted: #a1a1a6; --bg: #111; --line: #2c2c2e; --link: #6ea8fe; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+  header a, a { color: var(--link); text-decoration: none; }
+  .muted { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; display: block; overflow-x: auto; }
+  th, td { border-bottom: 1px solid var(--line); padding: .35rem .6rem; text-align: left; white-space: nowrap; }
+  ul.reports { list-style: none; padding: 0; } ul.reports li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body><main>
+<header><a href="/reports/"><strong>Elevator</strong></a> <span><a href="/admin/">Admin</a></span></header>
+{% block content %}{% endblock %}
+</main></body>
+</html>

@@ -31,9 +31,9 @@ SQL. A test fails if a later migration loses the triggers.
 
 ## Slices
 
-1. **The skeleton.** *This one.* The app running, the five records in
+1. **The skeleton.** *Done.* The app running, the five records in
    Django's admin, the append-only log, backups and updates.
-2. **Workflow results.** An API that workflows call with their runner's job
+2. **Workflow results.** *This one.* An API that workflows call with their runner's job
    token, which can report results but never grant or answer. The router
    report posts its daily result, and the app shows it.
 3. **Gitea's webhooks.** Pull requests, pushes and finished runs, checked by

@@ -72,8 +72,8 @@ it with `sudo host/workers.sh` after changing it):
   the installer left unused.
 - **Network:** the `workers` bridge at 10.77.0.1/24, with no NAT, no IPv6
   and no outside DNS. Its rules (`workers-egress`) let a worker open
-  connections only to 10.77.0.1 on 3000 (Gitea), 3128 (egress proxy) and
-  8080 (model proxy). Everything else is rejected.
+  connections only to 10.77.0.1 on 3000 (Gitea), 3128 (egress proxy), 8080
+  (model proxy) and 8081 (the app's API). Everything else is rejected.
 - **Profile:** `worker` gives each VM 2 CPUs, 3 GB of memory and a 30 GB disk
   on that network.
 
@@ -289,10 +289,29 @@ sudo docker exec -it app python manage.py createsuperuser --username august
 |---|---|
 | Its log | `journalctl -f CONTAINER_NAME=app` |
 | Run its tests | `sudo docker exec app python manage.py test` |
+| Reports from workflows | http://elevator.lan/reports/ |
 | A Django shell | `sudo docker exec -it app python manage.py shell` |
 
 If it isn't healthy after an update, restore its snapshot the same way as
 Gitea's, with `app` in place of `gitea`.
+
+### The API for workflows
+
+Workflows report results to the app at `$ELEVATOR_API/reports`, on the
+gateway's port 8081, which serves only `/api/`. They sign in with their job's
+token, `$ELEVATOR_TOKEN`; both are in each worker's settings, from
+`bin/elevator-grants`. The app has only SHA-256 hashes of the tokens, in
+`/srv/elevator/app/job-tokens.json`, so it knows a job by its token but can't
+use it. A token can report a result, never grant or answer anything.
+
+```
+curl -fsS -H "Authorization: Bearer $ELEVATOR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "router-daily", "day": "2026-12-30", "body": "# Markdown", "run_url": "..."}' \
+  "$ELEVATOR_API/reports"
+```
+
+Reports are shown at http://elevator.lan/reports/, with all HTML in them
+escaped, since they can carry text from the network.
 
 ## Gitea accounts
 
