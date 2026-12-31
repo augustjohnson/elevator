@@ -6,3 +6,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Hourly: pull the repo, sync host files, and move services to their newest
 # images. flock skips a run if the last one is still going.
 23 * * * * root flock -n /run/elevator-reconcile.lock /opt/elevator/bin/elevator-reconcile 2>&1 | logger -t elevator
+
+# Nightly, before the midnight update reboot: back up to another machine.
+# Waits for a reconcile that's running, since both stop Gitea.
+40 23 * * * root flock /run/elevator-reconcile.lock /opt/elevator/bin/elevator-backup 2>&1 | logger -t elevator

@@ -165,7 +165,7 @@ Each step ends with a test. Don’t start the next one until it passes.
    - Test: the worker account tries to push to `main` and is refused.
 3. **Set up the worker machine.** An LXD virtual machine on its own network, the proxy for named network grants, the model proxy, and Claude Code and the test runner inside the machine. *Done Dec 31, 2026.*
    - Test: it opens a pull request with check results, it can’t reach other devices at home or hosts outside its grants, and no model key is visible inside it.
-4. **Set up backups.** Copy Gitea off the machine every night.
+4. **Set up backups.** Copy Gitea off the machine every night. *Done Dec 31, 2026:* nightly to the Synology, which the machine can add to but never overwrite or delete from.
    - Test: a full restore works on another machine.
 5. **Use it for a week.** Write down every wrong question and every missing one.
    - Test: the list exists. It becomes the spec for step 6.

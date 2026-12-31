@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Nightly (from /etc/cron.d/elevator): back up what can't be rebuilt from
+# this repo, and copy it to another machine.
+#
+#   Gitea's data (repos, database, config), .env, jobs.toml and job tokens.
+#
+# Everything else rebuilds: host/setup.sh, bin/elevator-build-worker and
+# bin/elevator-grants. Archives stay here for KEEP_DAYS and are copied to
+# BACKUP_TARGET (in .env) with rsync over SSH. Nothing there is ever
+# overwritten or deleted from here: the other machine's own snapshots decide
+# how long copies live, so a compromised machine can add backups but can't
+# take them away. Restore steps: docs/operations.md
+set -uo pipefail
+
+REPO=${ELEVATOR_REPO:-/opt/elevator}
+DATA=${ELEVATOR_DATA:-/srv/elevator}
+LOCAL=$DATA/backups
+KEEP_DAYS=${ELEVATOR_KEEP_BACKUPS:-7}
+log() { echo "elevator-backup: $*"; }
+
+cd "$REPO" || { log "ERROR: no repo at $REPO"; exit 1; }
+target=$(sed -n 's/^BACKUP_TARGET=//p' .env)
+key=$(sed -n 's/^BACKUP_KEY=//p' .env)
+key=${key:-/root/.ssh/elevator-backup}
+if [[ -z $target ]]; then
+  log "ERROR: BACKUP_TARGET isn't set in $REPO/.env"
+  exit 1
+fi
+
+install -d -m 0700 "$LOCAL"
+name=elevator-$(date +%F-%H%M).tar.gz
+archive=$LOCAL/$name
+
+# Only what exists: jobs.toml and tokens appear once there are jobs.
+paths=()
+for p in "$REPO/.env" "$DATA/gitea" "$DATA/jobs.toml" "$DATA/grants"; do
+  [[ -e $p ]] && paths+=("${p#/}")
+done
+
+# Gitea stops for a moment so its SQLite database is consistent.
+running=$(docker inspect -f '{{.State.Running}}' gitea 2>/dev/null || echo false)
+[[ $running == true ]] && docker compose stop -t 30 gitea >/dev/null 2>&1
+(umask 077 && tar -czf "$archive.tmp" -C / "${paths[@]}")
+status=$?
+[[ $running == true ]] && docker compose start gitea >/dev/null 2>&1
+if (( status )); then
+  rm -f "$archive.tmp"
+  log "ERROR: making the archive failed"
+  exit 1
+fi
+mv "$archive.tmp" "$archive"
+(cd "$LOCAL" && sha256sum "$name" > "$name.sha256")
+
+# Copy it off the machine, never replacing anything already there, then
+# check the copy against the original.
+# LogLevel=ERROR: no warnings about the other side's SSH in the log.
+ssh_cmd="ssh -i $key -o BatchMode=yes -o ConnectTimeout=20 -o LogLevel=ERROR"
+if ! rsync -t --ignore-existing --chmod=F600 -e "$ssh_cmd" \
+    "$archive" "$archive.sha256" "$target/"; then
+  log "ERROR: copying to $target failed; the archive is kept at $archive"
+  exit 1
+fi
+# -c compares checksums; -i lists the file only if they differ.
+if ! differs=$(rsync -nci -e "$ssh_cmd" "$archive" "$target/") || [[ -n $differs ]]; then
+  log "ERROR: the copy at $target/$name doesn't match"
+  exit 1
+fi
+log "backed up $(du -h "$archive" | cut -f1) to $target/$name"
+
+find "$LOCAL" -maxdepth 1 -name 'elevator-*.tar.gz*' -mtime +"$KEEP_DAYS" -delete
