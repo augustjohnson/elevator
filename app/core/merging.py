@@ -52,6 +52,31 @@ def give(repo, number, shown_sha, user):
     return grant
 
 
+def denial(repo, number, sha):
+    """The owner's denial of this exact commit, if any: the latest log entry
+    saying so, unless a grant was given after it."""
+    t = target(repo, number, sha)
+    denied = LogEntry.objects.filter(event="merge.denied", details__target=t).order_by("-created").first()
+    if denied is None:
+        return None
+    later = LogEntry.objects.filter(event="grant.given", details__target=t, created__gt=denied.created).exists()
+    return None if later else denied
+
+
+def deny(repo, number, shown_sha, user, reason):
+    """Deny the merge of the commit the owner saw. A grant for it is taken
+    back; a new commit asks again."""
+    actor = user.get_username()
+    head = giteaapi.pull(repo, number)["head"]["sha"]
+    if head != shown_sha:
+        raise Refused("The pull request has new commits since you looked. Look again.")
+    t = target(repo, number, head)
+    for grant in live_grants(repo, number).filter(target=t):
+        log("grant.taken_away", repo, number, actor, grant=grant.pk, target=t)
+        grant.delete()
+    log("merge.denied", repo, number, actor, target=t, commit=head, reason=reason)
+
+
 def merge(repo, number, user):
     """Merge if a grant covers the head commit and its evidence passes."""
     actor = user.get_username()

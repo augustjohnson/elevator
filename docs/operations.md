@@ -379,7 +379,10 @@ pull request's exact head commit (it lasts 24 hours), then merges. The app
 refuses, and logs why, if there's no grant, if the head isn't the granted
 commit, or if the commit has no passing checks or a failing one. It asks
 Gitea to merge only if the head is still that commit, and a used grant is
-gone: a new commit needs a new grant. The owner keeps Gitea admin rights for
+gone: a new commit needs a new grant. **Deny** says no to that commit, with
+an optional reason: it's logged, any grant for the commit is taken back, the
+pull request stays open, and it asks again when it gets a new commit.
+The owner keeps Gitea admin rights for
 emergencies; a merge made outside the app still shows up in its log.
 
 Make the account and put its token in `.env`, once:

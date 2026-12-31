@@ -12,6 +12,7 @@ urlpatterns = [
     path("pulls/", views.pulls, name="pulls"),
     path("pulls/<str:owner>/<str:name>/<int:number>/grant/", views.pull_grant, name="pull-grant"),
     path("pulls/<str:owner>/<str:name>/<int:number>/merge/", views.pull_merge, name="pull-merge"),
+    path("pulls/<str:owner>/<str:name>/<int:number>/deny/", views.pull_deny, name="pull-deny"),
     path("api/reports", api.reports),
     path("api/gitea", gitea.webhook),
     path("api/runner/started", tasks_api.started),
