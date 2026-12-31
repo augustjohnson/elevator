@@ -203,8 +203,31 @@ log server** to this machine's address, port `514`, protocol UDP.
 | Watch it arrive | `tail -f /var/log/router/router.log` |
 | Older days | `ls /var/log/router/` |
 
-The log isn't in the nightly backup. Only the `router-jobs` VM sees it, as a
-read-only mount, and agents never do.
+The log isn't in the nightly backup. Agents never see it: it's mounted only
+in `router-jobs`, read-only.
+
+### router-jobs
+
+`router-jobs` runs the `router-analysis` repo's workflows: a daily report at
+06:15 UTC, and its tests on pull requests. It's an LXD container, not a VM,
+since it runs only code the owner writes and merges, never an agent's. It's
+on the workers network behind the same fence, with 512 MB of memory and
+`/var/log/router` mounted read-only.
+
+`bin/elevator-router-jobs` sets it up and moves its runner to the newest
+release (as root or anyone in the `lxd` group). Then add it to
+`/srv/elevator/jobs.toml` with no grants beyond Gitea, and register its
+runner to `august/router-analysis` only, so no other repo's workflows run
+next to the log:
+
+```
+printf '\n[router-jobs]\nnetwork = []\n' | sudo tee -a /srv/elevator/jobs.toml >/dev/null && sudo bin/elevator-grants
+sudo docker exec gitea gitea actions generate-runner-token --scope august/router-analysis | lxc exec router-jobs --user 1000 --group 1000 --cwd /home/ubuntu/runner --env HOME=/home/ubuntu -- sh -c 'read -r t && gitea-runner config generate > config.yaml && GITEA_RUNNER_REGISTRATION_TOKEN="$t" gitea-runner register --no-interactive --config config.yaml --instance http://elevator.lan:3000 --name router-jobs --labels router:host'
+lxc exec router-jobs -- systemctl start gitea-runner
+```
+
+Its workflows use `runs-on: router`. Keep `worker` off the repo's
+collaborators.
 
 ## Backups
 
