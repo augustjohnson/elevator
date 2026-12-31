@@ -203,3 +203,22 @@ class Report(Stamped):
 
     def __str__(self):
         return f"{self.name} {self.day or self.created:%Y-%m-%d}"
+
+
+class Heartbeat(models.Model):
+    """When a part of the system last checked in, such as the runner asking
+    for work, so the overview can tell whether it's alive."""
+
+    name = models.CharField(max_length=50, primary_key=True)
+    seen = models.DateTimeField()
+
+    @classmethod
+    def beat(cls, name, every_seconds=20):
+        from django.utils import timezone
+
+        now = timezone.now()
+        if not cls.objects.filter(name=name, seen__gte=now - timezone.timedelta(seconds=every_seconds)).exists():
+            cls.objects.update_or_create(name=name, defaults={"seen": now})
+
+    def __str__(self):
+        return f"{self.name} {self.seen:%Y-%m-%d %H:%M:%S}"

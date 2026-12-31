@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Elevator{% endblock %}</title>
 <style>
-  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #e5e5ea; --link: #0a58ca; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f7; --muted: #a1a1a6; --bg: #111; --line: #2c2c2e; --link: #6ea8fe; } }
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #e5e5ea; --link: #0a58ca;
+          --card: #f6f6f8; --group: #fbfbfc; --ok: #1a7f37; --attention: #d1242f; --bad: #9a6700; --idle: #8c959f; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f7; --muted: #a1a1a6; --bg: #111; --line: #2c2c2e; --link: #6ea8fe;
+          --card: #1c1c1e; --group: #161618; --ok: #3fb950; --attention: #f85149; --bad: #d29922; --idle: #6e7681; } }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
   main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
   header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
@@ -15,14 +17,36 @@
   table { border-collapse: collapse; width: 100%; font-size: .9rem; display: block; overflow-x: auto; }
   th, td { border-bottom: 1px solid var(--line); padding: .35rem .6rem; text-align: left; white-space: nowrap; }
   ul.reports { list-style: none; padding: 0; } ul.reports li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
-  .good { color: #1a7f37; } .bad { color: #cf222e; }
+  .good { color: var(--ok); } .bad { color: var(--attention); } .small { font-size: .85rem; }
+  .diagram { overflow-x: auto; margin: .5rem 0 1.5rem; } .diagram svg { width: 100%; min-width: 720px; height: auto; display: block; }
+  .diagram .node rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  .diagram .group rect { fill: var(--group); stroke: var(--line); stroke-dasharray: 5 4; }
+  .diagram .group.fence rect { stroke: var(--idle); stroke-width: 1.5; }
+  .diagram text { fill: var(--fg); font-family: system-ui, sans-serif; }
+  .diagram .t { font-size: 14px; font-weight: 600; text-anchor: middle; }
+  .diagram .s { font-size: 11.5px; fill: var(--muted); text-anchor: middle; }
+  .diagram .g { font-size: 13px; font-weight: 600; fill: var(--muted); }
+  .diagram .live { font-size: 12px; text-anchor: middle; }
+  .diagram .edge-label { font-size: 11.5px; fill: var(--muted); }
+  .diagram .edges path { fill: none; stroke: var(--idle); stroke-width: 1.5; }
+  .diagram .arrowhead { fill: var(--idle); }
+  .diagram .ok-text { fill: var(--ok); } .diagram .bad-text { fill: var(--attention); }
+  .diagram circle.st-ok { fill: var(--ok); } .diagram circle.st-attention { fill: var(--attention); }
+  .diagram circle.st-bad { fill: var(--bad); } .diagram circle.st-idle { fill: var(--idle); }
+  .diagram .badge-text { font-size: 13px; font-weight: 700; fill: #fff; text-anchor: middle; }
+  .diagram .st-border-attention rect { stroke: var(--attention); stroke-width: 2.5; }
+  .diagram .st-border-bad rect { stroke: var(--bad); stroke-width: 2.5; }
+  .needs p { margin: .3rem 0; } .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; vertical-align: middle; margin-right: .3rem; }
+  .dot.st-ok { background: var(--ok); } .dot.st-attention { background: var(--attention); }
+  .dot.st-bad { background: var(--bad); } .dot.st-idle { background: var(--idle); }
+  ul.jobs { padding-left: 1.2rem; }
   section.pull { border-bottom: 1px solid var(--line); padding: .5rem 0 1rem; } section.pull h2 { font-size: 1.1rem; margin-bottom: .2rem; }
   form.newtask { display: grid; gap: .5rem; max-width: 40rem; margin-bottom: 1.5rem; } form.newtask label { display: grid; } textarea, input { font: inherit; }
   form { display: inline; } button { font: inherit; padding: .3rem .8rem; margin-right: .4rem; cursor: pointer; } button.secondary { opacity: .6; }
 </style>
 </head>
 <body><main>
-<header><a href="/reports/"><strong>Elevator</strong></a> <span><a href="/tasks/">Tasks</a> · <a href="/reports/">Reports</a> · <a href="/pulls/">Pull requests</a> · <a href="/admin/">Admin</a></span></header>
+<header><a href="/reports/"><strong>Elevator</strong></a> <span><a href="/">Overview</a> · <a href="/tasks/">Tasks</a> · <a href="/reports/">Reports</a> · <a href="/pulls/">Pull requests</a> · <a href="/admin/">Admin</a></span></header>
 {% block content %}{% endblock %}
 </main></body>
 </html>

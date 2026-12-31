@@ -1,0 +1,212 @@
+{% extends "core/base.html" %}
+{% block title %}Elevator{% endblock %}
+{% block content %}
+<h1>Elevator</h1>
+
+<section class="needs" aria-live="polite">
+  <p data-show="waiting" {% if not ind.waiting.count %}hidden{% endif %}>
+    <span class="dot st-attention"></span>
+    <a href="{% if ind.waiting.task %}{% url 'task' ind.waiting.task %}{% else %}{% url 'tasks' %}{% endif %}" data-href="waiting">
+      <strong><span data-v="waiting.count">{{ ind.waiting.count }}</span> waiting on you</strong></a>,
+    the oldest from <span data-v="waiting.oldest">{{ ind.waiting.oldest }}</span>.
+  </p>
+  <p data-show="grant" {% if not ind.pulls.awaiting_grant and not ind.pulls.ready %}hidden{% endif %}>
+    <span class="dot st-attention"></span>
+    <a href="{% url 'pulls' %}"><strong><span data-v="pulls.awaiting_grant">{{ ind.pulls.awaiting_grant }}</span> pull requests to grant</strong></a>,
+    <span data-v="pulls.ready">{{ ind.pulls.ready }}</span> granted and ready to merge.
+  </p>
+  <p data-show="nothing" class="muted" {% if ind.waiting.count or ind.pulls.awaiting_grant or ind.pulls.ready %}hidden{% endif %}>
+    <span class="dot st-ok"></span> Nothing needs you right now.
+  </p>
+</section>
+
+<h2>A task, start to finish</h2>
+<p class="muted">You give a goal; Claude Code works on it in a fenced-in VM, pausing whenever it needs you; checks judge
+  the result; and only you, through the app, merge it.</p>
+<div class="diagram">
+<svg viewBox="0 0 960 300" role="img" aria-label="A task's path: you start it, the worker runs it and may wait on you, it opens a pull request, checks run, you grant and merge, and it's merged.">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <g class="edges">
+    <path d="M144,72 H164" marker-end="url(#arrow)"/>
+    <path d="M302,72 H322" marker-end="url(#arrow)"/>
+    <path d="M460,72 H480" marker-end="url(#arrow)"/>
+    <path d="M618,72 H638" marker-end="url(#arrow)"/>
+    <path d="M776,72 H796" marker-end="url(#arrow)"/>
+    <path d="M206,114 V196" marker-end="url(#arrow)"/>
+    <path d="M262,196 V118" marker-end="url(#arrow)"/>
+  </g>
+  <text x="200" y="160" class="edge-label" text-anchor="end">asks</text>
+  <text x="270" y="160" class="edge-label">you answer</text>
+
+  <g class="node"><rect x="8" y="30" width="136" height="84" rx="10"/>
+    <text x="76" y="56" class="t">You start a task</text><text x="76" y="74" class="s">at /tasks/</text>
+    <text x="76" y="100" class="live"><tspan data-v="tasks.queued">{{ ind.tasks.queued }}</tspan> queued</text></g>
+
+  <g class="node"><rect x="166" y="30" width="136" height="84" rx="10"/>
+    <text x="234" y="56" class="t">Worker runs it</text><text x="234" y="74" class="s">Claude Code, fenced</text>
+    <circle cx="186" cy="96" r="5" class="st-{{ ind.runner.state }}" data-s="runner.state"/>
+    <text x="242" y="100" class="live"><tspan data-v="tasks.running">{{ ind.tasks.running }}</tspan> running</text></g>
+
+  <g class="node"><rect x="324" y="30" width="136" height="84" rx="10"/>
+    <text x="392" y="56" class="t">Pull request</text><text x="392" y="74" class="s">opened by the worker</text>
+    <text x="392" y="100" class="live"><tspan data-v="pulls.open">{{ ind.pulls.open|default_if_none:"?" }}</tspan> open</text></g>
+
+  <g class="node"><rect x="482" y="30" width="136" height="84" rx="10"/>
+    <text x="550" y="56" class="t">Checks</text><text x="550" y="74" class="s">run on their own</text>
+    <text x="550" y="100" class="live"><tspan data-v="checks.pass" class="ok-text">{{ ind.checks.pass }}</tspan> pass ·
+      <tspan data-v="checks.fail" class="bad-text">{{ ind.checks.fail }}</tspan> fail, 24 h</text></g>
+
+  <g class="node st-border-{{ ind.pulls.state }}" data-s="pulls.state" data-base="node" data-prefix="st-border-"><rect x="640" y="30" width="136" height="84" rx="10"/>
+    <text x="708" y="56" class="t">You grant, merge</text><text x="708" y="74" class="s">on Pull requests</text>
+    <circle cx="660" cy="96" r="5" class="st-{{ ind.pulls.state }}" data-s="pulls.state"/>
+    <text x="716" y="100" class="live"><tspan data-v="pulls.awaiting_grant">{{ ind.pulls.awaiting_grant|default_if_none:"?" }}</tspan> to grant</text></g>
+
+  <g class="node"><rect x="798" y="30" width="136" height="84" rx="10"/>
+    <text x="866" y="56" class="t">Merged</text><text x="866" y="74" class="s">by the app's account</text>
+    <text x="866" y="100" class="live"><tspan data-v="merged_today">{{ ind.merged_today }}</tspan> today</text></g>
+
+  <g class="node waiting st-border-{{ ind.waiting.state }}" data-s="waiting.state" data-base="node waiting" data-prefix="st-border-">
+    <rect x="166" y="196" width="136" height="84" rx="10"/>
+    <text x="234" y="222" class="t">Waiting on you</text><text x="234" y="240" class="s">a question, or permission</text>
+    <text x="234" y="266" class="live"><tspan data-v="waiting.count">{{ ind.waiting.count }}</tspan> waiting</text>
+    <circle cx="296" cy="200" r="15" class="badge st-{{ ind.waiting.state }}" data-s="waiting.state" data-base="badge"/>
+    <text x="296" y="205" class="badge-text" data-v="waiting.count">{{ ind.waiting.count }}</text></g>
+  <text x="320" y="262" class="edge-label"><tspan data-v="tasks.answered">{{ ind.tasks.answered }}</tspan> answered, resuming</text>
+</svg>
+</div>
+
+<h2>The machine</h2>
+<p class="muted">One box at home runs it all. Agents work in VMs on their own network, which reaches nothing but Gitea,
+  two proxies and the app's API; nothing here is reachable from the internet.</p>
+<div class="diagram">
+<svg viewBox="0 0 960 390" role="img" aria-label="Your home network with you, the router and the DiskStation; elevator with Caddy, Gitea, Squid, the app, the model proxy and the router log; and the fenced worker network with worker, checks and router-jobs.">
+  <g class="group"><rect x="8" y="10" width="200" height="370" rx="14"/><text x="22" y="34" class="g">Your home network</text></g>
+  <g class="group"><rect x="232" y="10" width="424" height="370" rx="14"/><text x="246" y="34" class="g">elevator</text></g>
+  <g class="group fence"><rect x="680" y="10" width="272" height="370" rx="14"/><text x="694" y="34" class="g">Fenced worker network</text></g>
+
+  <g class="edges">
+    <path d="M192,92 H246" marker-end="url(#arrow)"/>
+    <path d="M432,92 H450" marker-end="url(#arrow)"/>
+    <path d="M342,124 V164" marker-end="url(#arrow)"/>
+    <path d="M192,202 H222 V312 H246" marker-end="url(#arrow)"/>
+    <path d="M246,350 H200" marker-end="url(#arrow)"/>
+    <path d="M694,92 H642" marker-end="url(#arrow)"/>
+    <path d="M694,202 H642" marker-end="url(#arrow)"/>
+    <path d="M694,312 H642" marker-end="url(#arrow)"/>
+  </g>
+  <text x="224" y="372" class="edge-label" text-anchor="middle">backups</text>
+  <text x="668" y="86" class="edge-label" text-anchor="middle">API</text>
+  <text x="668" y="196" class="edge-label" text-anchor="middle">model</text>
+  <text x="668" y="306" class="edge-label" text-anchor="middle">hosts</text>
+
+  <g class="node"><rect x="24" y="60" width="168" height="64" rx="10"/>
+    <text x="108" y="86" class="t">You</text><text x="108" y="104" class="s">a browser, at home</text></g>
+  <g class="node"><rect x="24" y="170" width="168" height="64" rx="10"/>
+    <text x="108" y="196" class="t">Router</text><text x="108" y="214" class="s">its log and byte counts</text></g>
+  <g class="node"><rect x="24" y="300" width="168" height="64" rx="10"/>
+    <text x="108" y="326" class="t">DiskStation</text><text x="108" y="344" class="s">backups, nightly 23:40</text></g>
+
+  <g class="node"><rect x="252" y="60" width="180" height="64" rx="10"/>
+    <text x="342" y="86" class="t">Caddy</text><text x="342" y="104" class="s">the front door</text></g>
+  <g class="node"><rect x="252" y="170" width="180" height="64" rx="10"/>
+    <text x="342" y="196" class="t">Gitea</text><text x="350" y="216" class="live">event <tspan data-v="gitea.last_event">{{ ind.gitea.last_event }}</tspan></text>
+    <circle cx="270" cy="212" r="5" class="st-{{ ind.gitea.state }}" data-s="gitea.state"/></g>
+  <g class="node"><rect x="252" y="280" width="180" height="64" rx="10"/>
+    <text x="342" y="306" class="t">Router log</text><text x="342" y="324" class="s">/var/log/router, 30 days</text></g>
+  <g class="node"><rect x="456" y="60" width="180" height="64" rx="10"/>
+    <text x="546" y="86" class="t">App</text><text x="554" y="106" class="live">this page</text>
+    <circle cx="474" cy="102" r="5" class="st-ok"/></g>
+  <g class="node"><rect x="456" y="170" width="180" height="64" rx="10"/>
+    <text x="546" y="196" class="t">Model proxy</text><text x="546" y="214" class="s">adds your Claude token</text></g>
+  <g class="node"><rect x="456" y="280" width="180" height="64" rx="10"/>
+    <text x="546" y="306" class="t">Squid</text><text x="546" y="324" class="s">only granted hosts, logged</text></g>
+
+  <g class="node"><rect x="700" y="60" width="236" height="64" rx="10"/>
+    <text x="818" y="86" class="t">worker</text><text x="826" y="106" class="live">runner <tspan data-v="runner.seen">{{ ind.runner.seen }}</tspan></text>
+    <circle cx="720" cy="102" r="5" class="st-{{ ind.runner.state }}" data-s="runner.state"/></g>
+  <g class="node"><rect x="700" y="170" width="236" height="64" rx="10"/>
+    <text x="818" y="196" class="t">checks</text><text x="818" y="214" class="s">runs pull request checks</text></g>
+  <g class="node"><rect x="700" y="280" width="236" height="64" rx="10"/>
+    <text x="818" y="306" class="t">router-jobs</text><text x="826" y="326" class="live">report <tspan data-v="report.last">{{ ind.report.last }}</tspan></text>
+    <circle cx="720" cy="322" r="5" class="st-{{ ind.report.state }}" data-s="report.state"/></g>
+</svg>
+</div>
+
+<h2>The daily router report</h2>
+<p class="muted">Deterministic, with no model: the router's log and byte counts never leave the house, and agents never see them.</p>
+<div class="diagram">
+<svg viewBox="0 0 960 130" role="img" aria-label="The router sends its log to elevator; router-jobs analyses it daily; the report appears in the app.">
+  <g class="edges">
+    <path d="M204,66 H254" marker-end="url(#arrow)"/>
+    <path d="M452,66 H502" marker-end="url(#arrow)"/>
+    <path d="M700,66 H750" marker-end="url(#arrow)"/>
+  </g>
+  <text x="229" y="58" class="edge-label" text-anchor="middle">syslog</text>
+  <text x="477" y="58" class="edge-label" text-anchor="middle">read-only</text>
+  <text x="725" y="58" class="edge-label" text-anchor="middle">API</text>
+  <g class="node"><rect x="8" y="24" width="196" height="84" rx="10"/>
+    <text x="106" y="52" class="t">Router</text><text x="106" y="70" class="s">its log, and bytes per device</text><text x="106" y="88" class="s">every 5 minutes</text></g>
+  <g class="node"><rect x="256" y="24" width="196" height="84" rx="10"/>
+    <text x="354" y="52" class="t">elevator</text><text x="354" y="70" class="s">/var/log/router</text><text x="354" y="88" class="s">kept 30 days</text></g>
+  <g class="node"><rect x="504" y="24" width="196" height="84" rx="10"/>
+    <text x="602" y="52" class="t">router-jobs</text><text x="602" y="70" class="s">analyses yesterday</text><text x="602" y="88" class="s">just after midnight</text></g>
+  <g class="node"><rect x="752" y="24" width="196" height="84" rx="10"/>
+    <text x="850" y="52" class="t">Reports</text><text x="858" y="88" class="live">last <tspan data-v="report.last">{{ ind.report.last }}</tspan></text>
+    <circle cx="778" cy="84" r="5" class="st-{{ ind.report.state }}" data-s="report.state"/>
+    <text x="850" y="70" class="s">at /reports/</text></g>
+</svg>
+</div>
+
+<h2>Jobs and their network grants</h2>
+<p class="muted">Every job reaches Gitea. Anything else is a named grant, given in the <a href="/admin/core/job/">admin</a>.</p>
+<ul class="jobs" data-jobs>
+{% for j in ind.jobs %}<li><strong>{{ j.name }}</strong>: {% if j.network %}{{ j.network|join:", " }}{% else %}<span class="muted">Gitea only</span>{% endif %}</li>
+{% empty %}<li class="muted">No jobs.</li>{% endfor %}
+</ul>
+
+<p class="muted small"><span class="dot st-attention"></span>needs you · <span class="dot st-bad"></span>something's wrong ·
+  <span class="dot st-ok"></span>fine · <span class="dot st-idle"></span>quiet.
+  Live: refreshes every 10 seconds. Last <span data-v="updated">{{ ind.updated }}</span>.</p>
+
+<script>
+(() => {
+  const get = (o, path) => path.split(".").reduce((v, k) => (v == null ? v : v[k]), o);
+  const text = (v) => (v === null || v === undefined ? "?" : String(v));
+  function apply(d) {
+    document.querySelectorAll("[data-v]").forEach((el) => { el.textContent = text(get(d, el.dataset.v)); });
+    document.querySelectorAll("[data-s]").forEach((el) => {
+      const state = get(d, el.dataset.s) || "idle";
+      const base = el.dataset.base || "";
+      const prefix = el.dataset.prefix || "st-";
+      el.setAttribute("class", `${base} ${prefix}${state}`.trim());
+    });
+    const show = (name, on) => document.querySelectorAll(`[data-show="${name}"]`).forEach((el) => { el.hidden = !on; });
+    show("waiting", d.waiting.count > 0);
+    show("grant", (d.pulls.awaiting_grant || 0) + (d.pulls.ready || 0) > 0);
+    show("nothing", !(d.waiting.count > 0) && !((d.pulls.awaiting_grant || 0) + (d.pulls.ready || 0) > 0));
+    const link = document.querySelector('[data-href="waiting"]');
+    if (link && d.waiting.task) link.href = `/tasks/${d.waiting.task}/`;
+    const jobs = document.querySelector("[data-jobs]");
+    jobs.replaceChildren(...d.jobs.map((j) => {
+      const li = document.createElement("li");
+      const b = document.createElement("strong");
+      b.textContent = j.name;
+      li.append(b, ": ");
+      if (j.network.length) li.append(j.network.join(", "));
+      else { const s = document.createElement("span"); s.className = "muted"; s.textContent = "Gitea only"; li.append(s); }
+      return li;
+    }));
+  }
+  async function refresh() {
+    try {
+      const r = await fetch("/overview.json", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (r.ok) apply(await r.json());
+    } catch (e) { /* keep the last values; try again next time */ }
+  }
+  setInterval(refresh, 10000);
+})();
+</script>
+{% endblock %}

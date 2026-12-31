@@ -132,3 +132,18 @@ def question_answer(request, pk):
     else:
         task_logic.answer(q, request.user, answer, request.POST.get("reason", "").strip())
     return redirect("task", q.task_id)
+
+
+from django.http import JsonResponse
+
+from . import overview as overview_logic
+
+
+@owner_only
+def overview(request):
+    return render(request, "core/overview.html", {"ind": overview_logic.indicators()})
+
+
+@owner_only
+def overview_json(request):
+    return JsonResponse(overview_logic.indicators())

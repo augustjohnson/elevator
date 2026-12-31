@@ -29,6 +29,17 @@ stores who acted and when. Log entries are added, never edited or deleted:
 the model refuses, and SQLite triggers make the database refuse too, even raw
 SQL. A test fails if a later migration loses the triggers.
 
+## The overview
+
+The home page, http://elevator.lan/, explains the system in three diagrams (a
+task from start to finish, the machine, and the daily router report) with
+live indicators on them: tasks waiting on the owner, pull requests to grant,
+checks, whether the runner, Gitea and the router report are on time, and each
+job's network grants. `core/overview.py` works them out from what the app
+knows (the runner's heartbeat as it asks for work, Gitea's events and API,
+reports), and the page refreshes them from `/overview.json` every 10 seconds.
+Red means it needs the owner, amber that something's wrong.
+
 ## Slices
 
 1. **The skeleton.** *Done.* The app running, the five records in
