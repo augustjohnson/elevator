@@ -8,11 +8,14 @@ names (/srv/elevator/jobs.toml, on the machine only), then writes:
                                       hosts its grants name; every request,
                                       allowed or refused, is logged
   /srv/elevator/squid/etc/passwords   one login per job
-  /srv/elevator/caddy/etc/Caddyfile   Gitea's front door, and the model proxy
-                                      for jobs granted `model`
+  /srv/elevator/caddy/etc/Caddyfile   Gitea's front door, the model proxy for
+                                      jobs granted `model`, and the app's API
+                                      on the worker network
+  /srv/elevator/app/job-tokens.json   SHA-256 of each job's token, so the app
+                                      knows a job by its token but can't use it
 
 Each job has one token, kept in /srv/elevator/grants/tokens.json. It's the
-job's login to both proxies, so the owner's Claude token never enters a
+job's login to both proxies and to the app's API, so the owner's Claude token never enters a
 worker.
 Taking a job out of jobs.toml revokes its token. A running worker VM named
 after the job gets the token and proxy settings.
@@ -24,6 +27,7 @@ Run hourly by bin/elevator-reconcile, and by hand after editing jobs.toml:
 
     sudo /opt/elevator/bin/elevator-grants
 """
+import hashlib
 import json
 import os
 import re
@@ -40,6 +44,9 @@ DATA = Path(os.environ.get("ELEVATOR_DATA", "/srv/elevator"))
 GATEWAY = os.environ.get("ELEVATOR_GATEWAY", "10.77.0.1")
 EGRESS_PORT = 3128
 MODEL_PORT = 8080
+API_PORT = 8081
+# The app runs as this uid and reads job-tokens.json as its group.
+APP_GID = 1002
 # Reached without the egress proxy: Gitea through the fence, the model
 # through the model proxy.
 NOT_EGRESS = {"gitea", "model"}
@@ -180,6 +187,19 @@ def caddyfile(jobs, tokens):
         "\treverse_proxy 127.0.0.1:8000",
         "}",
         "",
+        "# The app's API, on the worker network only, for jobs reporting results.",
+        "# Only /api/: the app's pages stay on the home network.",
+        f"http://{GATEWAY}:{API_PORT} {{",
+        f"\tbind {GATEWAY}",
+        # handle, not bare directives: Caddy would run respond before reverse_proxy.
+        "\thandle /api/* {",
+        "\t\treverse_proxy 127.0.0.1:8000",
+        "\t}",
+        "\thandle {",
+        "\t\trespond 404",
+        "\t}",
+        "}",
+        "",
         "# Gitea's front door, for the home network and for workers.",
         ":3000 {",
         "\treverse_proxy 127.0.0.1:3001",
@@ -234,6 +254,8 @@ def worker_env(job, token, model):
         "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
         "http_proxy": proxy, "https_proxy": proxy,
         "NO_PROXY": f"elevator.lan,{GATEWAY}", "no_proxy": f"elevator.lan,{GATEWAY}",
+        # The job's login to the app's API.
+        "ELEVATOR_API": f"http://{GATEWAY}:{API_PORT}/api", "ELEVATOR_TOKEN": token,
     }
     if model:
         env["ANTHROPIC_BASE_URL"] = f"http://{GATEWAY}:{MODEL_PORT}"
@@ -262,8 +284,13 @@ def hand_out(jobs, tokens):
         subprocess.run([LXC, "config", "set", job, *(f"environment.{k}={v}" for k, v in env.items())],
                        check=False)
         envfile = "".join(f"{k}={shlex.quote(v)}\n" for k, v in env.items())
+        # A runner reads the file only when it starts, so restart it when the
+        # settings change (try-restart: only if it's running).
         script = (
-            "install -d -m 0755 /etc/elevator && umask 077 && cat > /etc/elevator/env && "
+            "install -d -m 0755 /etc/elevator && umask 077 && cat > /etc/elevator/env.new && "
+            "if cmp -s /etc/elevator/env.new /etc/elevator/env; then rm /etc/elevator/env.new; "
+            "else mv /etc/elevator/env.new /etc/elevator/env && "
+            "systemctl try-restart gitea-runner.service 2>/dev/null; fi; "
             f"grep -q ' elevator.lan$' /etc/hosts || echo '{GATEWAY} elevator.lan' >> /etc/hosts"
         )
         r = subprocess.run([LXC, "exec", job, "--", "sh", "-c", script], input=envfile,
@@ -279,6 +306,8 @@ def main():
     squid_changed = write(DATA / "squid/etc/passwords", passwords, 0o640, SQUID_GID)
     squid_changed |= write(DATA / "squid/etc/squid.conf", squid_conf(grants, jobs), 0o644)
     caddy_changed = write(DATA / "caddy/etc/Caddyfile", caddyfile(jobs, tokens))
+    hashes = {job: hashlib.sha256(tokens[job]["token"].encode()).hexdigest() for job in jobs}
+    write(DATA / "app/job-tokens.json", json.dumps(hashes, indent=2) + "\n", 0o640, APP_GID)
     if squid_changed:
         reload("squid", ["squid", "-k", "reconfigure"])
     if caddy_changed:

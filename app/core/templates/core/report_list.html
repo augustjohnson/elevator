@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Reports · Elevator{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+{% if reports %}
+<ul class="reports">
+{% for r in reports %}
+  <li><a href="{% url 'report' r.pk %}">{{ r.name }}{% if r.day %} for {{ r.day|date:"D j M Y" }}{% endif %}</a>
+      <span class="muted">· from {{ r.job }}, {{ r.created|date:"j M, H:i" }}</span></li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="muted">No reports yet. Workflows send them with their job's token.</p>
+{% endif %}
+{% endblock %}

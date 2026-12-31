@@ -7,7 +7,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "elevator.lan,localhost,127.0.0.1").split(",")
+# elevator.lan for the home network, and the workers' gateway for the API.
+ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "elevator.lan,10.77.0.1,localhost,127.0.0.1").split(",")
 CSRF_TRUSTED_ORIGINS = [f"http://{host}" for host in ALLOWED_HOSTS]
 
 INSTALLED_APPS = [
@@ -77,3 +78,11 @@ STORAGES = {
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+LOGIN_URL = "/admin/login/"
+
+# SHA-256 hashes of each job's token, written by bin/elevator-grants. A job
+# signs in to the API with its token as a bearer token.
+JOB_TOKENS = os.environ.get("DJANGO_JOB_TOKENS", "/data/job-tokens.json")
+# The most a report may hold.
+MAX_REPORT_BYTES = 1_000_000

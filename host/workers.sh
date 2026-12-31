@@ -5,8 +5,8 @@
 #
 #   sudo /opt/elevator/host/workers.sh
 #
-# The worker network reaches only three ports on this machine (Gitea and the
-# two proxies). Nothing else: not the home network, not the internet, and no
+# The worker network reaches only four ports on this machine (Gitea, the two
+# proxies and the app's API). Nothing else: not the home network, not the internet, and no
 # outside DNS. Everything a job needs from outside goes through the proxies.
 set -euo pipefail
 
@@ -16,8 +16,8 @@ VG=ubuntu-vg
 THINPOOL=lxd-pool
 POOL_SIZE=150G
 GATEWAY=10.77.0.1
-# Gitea, the egress proxy, the model proxy.
-PORTS=3000,3128,8080
+# Gitea, the egress proxy, the model proxy, the app's API.
+PORTS=3000,3128,8080,8081
 
 log() { echo "workers: $*"; }
 
@@ -44,15 +44,15 @@ if ! lxc network show workers >/dev/null 2>&1; then
 fi
 lxc network set workers raw.dnsmasq="no-resolv"
 
-# The fence: workers may open connections to the three ports on the gateway
+# The fence: workers may open connections to the four ports on the gateway
 # and nothing else. LXD itself still allows DHCP to the gateway. Rules are
 # stateful, so replies come back.
 lxc network acl show workers-egress >/dev/null 2>&1 || lxc network acl create workers-egress
 lxc network acl edit workers-egress <<EOF
-description: Workers reach only Gitea and the two proxies on this machine
+description: Workers reach only Gitea, the two proxies and the app API on this machine
 egress:
 - action: allow
-  description: Gitea, egress proxy, model proxy
+  description: Gitea, egress proxy, model proxy, app API
   protocol: tcp
   destination: $GATEWAY/32
   destination_port: $PORTS

@@ -1,4 +1,5 @@
-"""The five records of version 0.1 (docs/plan.md, "Records to store").
+"""The five records of version 0.1 (docs/plan.md, "Records to store"), and
+reports from workflows.
 
 Every record stores who acted and when. Log entries are added, never edited
 or deleted: the model refuses, and so does the database itself (migration
@@ -102,3 +103,20 @@ class LogEntry(models.Model):
 
     def __str__(self):
         return f"{self.created:%Y-%m-%d %H:%M} {self.event}"
+
+
+class Report(Stamped):
+    """A workflow's result, such as the daily router report. The actor is the
+    job that sent it, known from its token."""
+
+    job = models.CharField(max_length=100)
+    name = models.CharField(max_length=100, help_text="Which report, such as router-daily.")
+    day = models.DateField(null=True, blank=True)
+    body = models.TextField(help_text="Markdown. Shown with all HTML escaped.")
+    run_url = models.URLField(blank=True, help_text="The workflow run that made it.")
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.name} {self.day or self.created:%Y-%m-%d}"

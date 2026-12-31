@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Evidence, Grant, LogEntry, Question, Task
+from .models import Evidence, Grant, LogEntry, Question, Report, Task
 
 
 @admin.register(Task)
@@ -39,4 +39,18 @@ class LogEntryAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    """Read only: reports come from workflows. Read them at /reports/."""
+
+    list_display = ["name", "day", "job", "created"]
+    list_filter = ["name", "job"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False
