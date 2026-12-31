@@ -3,17 +3,33 @@
 {% block content %}
 <h1>Tasks</h1>
 {% for m in messages %}<p class="{% if m.tags == 'error' %}bad{% else %}good{% endif %}">{{ m }}</p>{% endfor %}
-<form method="post" class="newtask">{% csrf_token %}
-  <label>Repo <input name="repo" placeholder="august/scratch" required></label>
-  <label>Goal <textarea name="goal" rows="3" required></textarea></label>
-  <label>Out of scope <textarea name="out_of_scope" rows="2"></textarea></label>
-  <button>Start the task</button>
-</form>
-<ul class="reports">
-{% for t in tasks %}
-  <li><a href="{% url 'task' t.pk %}">#{{ t.pk }} {{ t.goal|truncatechars:90 }}</a>
-      <span class="muted">· {{ t.repo }} · </span><span class="{% if t.status == 'waiting' %}bad{% elif t.status == 'done' %}good{% else %}muted{% endif %}">{{ t.get_status_display }}</span>
-      <span class="muted">· {{ t.updated|date:"j M, H:i" }}</span></li>
-{% empty %}<li class="muted">No tasks yet.</li>{% endfor %}
-</ul>
+{% if error %}<p class="bad">Can't list repos: {{ error }}</p>{% endif %}
+<p class="muted">The repos in Gitea that the app's account can see, with their tasks. To add a repo, give
+<code>elevator</code> and <code>worker</code> Write on it in Gitea.</p>
+{% for r in repos %}
+<section class="repo">
+  <h2>{% if r.url %}<a href="{{ r.url }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}
+    {% if r.gone %}<span class="muted small">· not in Gitea, or not shared with the app</span>{% endif %}</h2>
+  {% if r.description %}<p class="muted">{{ r.description }}</p>{% endif %}
+  {% if r.tasks %}<ul class="reports">
+  {% for t in r.tasks %}
+    <li><a href="{% url 'task' t.pk %}">#{{ t.pk }} {{ t.goal|truncatechars:90 }}</a>
+        <span class="muted">· </span><span class="{% if t.status == 'waiting' %}bad{% elif t.status == 'done' %}good{% else %}muted{% endif %}">{{ t.get_status_display }}</span>
+        <span class="muted">· {{ t.updated|date:"j M, H:i" }}</span></li>
+  {% endfor %}
+  </ul>{% else %}<p class="muted">No tasks yet.</p>{% endif %}
+  {% if not r.gone %}
+  <details{% if picked == r.name %} open{% endif %}><summary>New task in {{ r.name }}</summary>
+    <form method="post" class="newtask">{% csrf_token %}
+      <input type="hidden" name="repo" value="{{ r.name }}">
+      <label>Goal <textarea name="goal" rows="3" required></textarea></label>
+      <label>Out of scope <textarea name="out_of_scope" rows="2"></textarea></label>
+      <button>Start the task</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% empty %}
+{% if not error %}<p class="muted">No repos. Create one in Gitea and give <code>elevator</code> and <code>worker</code> Write on it.</p>{% endif %}
+{% endfor %}
 {% endblock %}

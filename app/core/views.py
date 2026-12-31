@@ -104,7 +104,18 @@ def task_list(request):
                                        actor=request.user.get_username())
             task_logic.log(task, "task.created", task.actor, repo=repo)
             return redirect("task", task.pk)
-    return render(request, "core/task_list.html", {"tasks": Task.objects.order_by("-updated")[:100]})
+    try:
+        found, error = giteaapi.repos(), None
+    except giteaapi.GiteaError as e:
+        found, error = [], str(e)
+    repos = {r["full_name"]: {"name": r["full_name"], "url": r["html_url"], "description": r["description"], "tasks": []}
+             for r in found}
+    for t in Task.objects.order_by("-updated")[:200]:
+        repos.setdefault(t.repo, {"name": t.repo, "url": "", "description": "", "tasks": [], "gone": not error})
+        repos[t.repo]["tasks"].append(t)
+    # Repos with recent work first, then the rest by name.
+    rows = sorted(repos.values(), key=lambda r: (not r["tasks"], -r["tasks"][0].updated.timestamp() if r["tasks"] else 0, r["name"]))
+    return render(request, "core/task_list.html", {"repos": rows, "error": error, "picked": request.POST.get("repo", "")})
 
 
 @owner_only

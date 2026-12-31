@@ -33,10 +33,15 @@ def call(method, path, data=None):
         raise GiteaError(f"can't reach Gitea: {e.reason}")
 
 
+def repos():
+    """Every repo the app's account can see, by name."""
+    return call("GET", "/repos/search?limit=50&sort=alpha").get("data", [])
+
+
 def open_pulls():
     """Open pull requests in every repo the app's account can write to."""
     pulls = []
-    for repo in call("GET", "/repos/search?limit=50").get("data", []):
+    for repo in repos():
         pulls += call("GET", f"/repos/{repo['full_name']}/pulls?state=open&limit=50") or []
     return pulls
 
