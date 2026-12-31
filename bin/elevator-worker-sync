@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Puts the runner (worker/) and its Python packages into the worker VM, and
+# restarts it when either changed. Run hourly by bin/elevator-reconcile, and
+# by hand (as root): sudo bin/elevator-worker-sync
+#
+# The worker has no network for installing anything, so the packages (the
+# newest Claude Agent SDK and what it needs) are downloaded here, once a day,
+# with pip in Docker's Python image for the worker's Python version, and
+# copied in already unpacked.
+set -euo pipefail
+
+REPO=${ELEVATOR_REPO:-/opt/elevator}
+DATA=${ELEVATOR_DATA:-/srv/elevator}
+VM=${ELEVATOR_WORKER:-worker}
+DEST=/opt/elevator-runner
+PATH=/snap/bin:$PATH
+
+log() { echo "elevator-worker-sync: $*"; }
+
+if [[ $(lxc list "$VM" -c s -f csv 2>/dev/null) != RUNNING ]]; then
+  log "$VM isn't running; skipping"
+  exit 0
+fi
+
+pyver=$(lxc exec "$VM" -- python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+wheels=$DATA/runner/wheels-$pyver
+want="$(sha256sum "$REPO/worker/requirements.txt" | cut -c1-16) $(date +%F)"
+if [[ $(cat "$wheels/.stamp" 2>/dev/null) != "$want" ]]; then
+  rm -rf "$wheels.new" && mkdir -p "$wheels.new"
+  if docker run --rm -v "$wheels.new:/w" -v "$REPO/worker:/r:ro" "docker.io/library/python:$pyver-slim" \
+      pip download -q --disable-pip-version-check --only-binary=:all: --python-version "$pyver" \
+      --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
+      -d /w -r /r/requirements.txt; then
+    echo "$want" > "$wheels.new/.stamp"
+    rm -rf "$wheels" && mv "$wheels.new" "$wheels"
+    log "downloaded $(ls "$wheels"/*.whl | wc -l) packages for Python $pyver"
+  else
+    rm -rf "$wheels.new"
+    [[ -d $wheels ]] || { log "ERROR: couldn't download the runner's packages"; exit 1; }
+    log "WARN: couldn't download newer packages; keeping the last ones"
+  fi
+fi
+
+# What the worker should have: the runner, its unit, and the packages.
+version=$( (cat "$REPO/worker/runner.py" "$REPO/worker/elevator-runner.service"; ls "$wheels") | sha256sum | cut -c1-16)
+if [[ $(lxc exec "$VM" -- cat "$DEST/VERSION" 2>/dev/null) == "$version" ]]; then
+  exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/runner/lib"
+for whl in "$wheels"/*.whl; do
+  python3 -m zipfile -e "$whl" "$tmp/runner/lib"
+done
+cp "$REPO/worker/runner.py" "$tmp/runner/"
+echo "$version" > "$tmp/runner/VERSION"
+tar -C "$tmp" -czf "$tmp/runner.tar.gz" runner
+lxc file push -q "$tmp/runner.tar.gz" "$VM/tmp/elevator-runner.tar.gz"
+lxc file push -q --mode 0644 "$REPO/worker/elevator-runner.service" "$VM/etc/systemd/system/elevator-runner.service"
+lxc exec "$VM" -- sh -c "
+  set -e
+  rm -rf /tmp/elevator-runner && mkdir /tmp/elevator-runner
+  tar -C /tmp/elevator-runner -xzf /tmp/elevator-runner.tar.gz && rm /tmp/elevator-runner.tar.gz
+  rm -rf $DEST.old && { [ -d $DEST ] && mv $DEST $DEST.old || true; } && mv /tmp/elevator-runner/runner $DEST
+  rm -rf /tmp/elevator-runner $DEST.old
+  python3 -c 'import sys; sys.path.insert(0, \"$DEST/lib\"); import claude_agent_sdk; print(\"claude-agent-sdk\", claude_agent_sdk.__version__)'
+  systemctl daemon-reload && systemctl enable -q elevator-runner.service && systemctl restart elevator-runner.service
+"
+log "$VM: runner $version installed and restarted"

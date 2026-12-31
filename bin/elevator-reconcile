@@ -128,6 +128,11 @@ fi
 
 docker compose up -d --remove-orphans --quiet-pull
 
+# The runner in the worker VM, which runs the app's tasks.
+if ! "$REPO/bin/elevator-worker-sync"; then
+  log "WARN: worker sync failed; the worker keeps its last runner"
+fi
+
 # Say so if Gitea or the app doesn't come back, usually a failed migration.
 healthy() {
   for _ in {1..30}; do

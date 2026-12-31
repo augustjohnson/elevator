@@ -93,6 +93,9 @@ MAX_REPORT_BYTES = 1_000_000
 JOBS_EXPORT = os.environ.get("DJANGO_JOBS_EXPORT", "/data/jobs.json")
 NETWORK_NAMES = os.environ.get("DJANGO_NETWORK_NAMES", "/data/network-names.json")
 
+# The job whose runner runs tasks (core/tasks.py).
+TASK_WORKER = os.environ.get("DJANGO_TASK_WORKER", "worker")
+
 # The app's own Gitea account, which merges (core/giteaapi.py).
 GITEA_URL = os.environ.get("GITEA_URL", "http://gitea:3000")
 GITEA_APP_TOKEN = os.environ.get("GITEA_APP_TOKEN", "")
