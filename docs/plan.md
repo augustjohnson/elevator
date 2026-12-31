@@ -9,7 +9,7 @@ Elevator is a self-hosted app where one person works with AI agents in live sess
 | Part | Job | Credentials it holds |
 | --- | --- | --- |
 | App (Django) | Sessions, grants, questions, log | All of them |
-| Repos (Gitea) | Code, pull requests, check results | Its own accounts only |
+| Repos (Gitea) | Code, pull requests, workflows and their runs | Its own accounts only |
 | Workers (virtual machine) | Run agents and tests | One short-lived token per task |
 | Model provider | Inference, outside our control | None of ours |
 
@@ -105,6 +105,55 @@ Five records cover version 0.1. Every one also stores who acted and when.
 | Log entry | Task, event, details; entries are added, never edited |
 
 Copy each log entry to a second machine that the app can add to but not change.
+
+## Django and Gitea
+
+Django decides and remembers. Gitea stores code and runs workflows. The line between them: **a session thinks, a workflow repeats.**
+
+| | Session, in Django | Workflow, in Gitea Actions |
+| --- | --- | --- |
+| For | Work that needs judgment or may stop to ask | Work that runs the same way every time |
+| Defined in | A task | YAML in the repo, reviewed like code |
+| Started by | The owner, or a workflow asking for a task | A push, a pull request, a schedule, or Django |
+| Runs on | A worker VM, through the Agent SDK | The checks runner |
+| Can ask the owner | Yes, and waits for the answer | No; it passes or fails |
+| Examples | Write a feature, plan a change | Run the checks, rerun stale evidence, merge once granted |
+
+An agent never runs as a workflow step: that would put it on the checks runner and around its grants. A workflow that needs agent work asks Django for a task, which gets grants and questions like any other.
+
+### Where each thing lives
+
+| Thing | Lives in | The other side |
+| --- | --- | --- |
+| Code, checks and workflows | Gitea | Django reads them and never edits them |
+| Network grant names (`network.toml`) | Git | Django reads them |
+| Tasks, grants, questions, evidence and the log | Django’s database | Workflows read and write them only through Django’s API |
+| Standing rules | Django’s rules page | |
+| Schedules | Workflow YAML | Django has no scheduler of its own |
+| Run logs | Gitea | Evidence keeps the result and a link |
+| Credentials | Django | Gitea holds its own accounts only, and workflows use no repo secrets, which any workflow in the repo could read |
+
+### How they talk
+
+- **Gitea to Django:** webhooks for pull requests, pushes and finished workflow runs. Django checks each one’s signature, logs it, and turns check results into evidence.
+- **Django to Gitea:** Django’s own Gitea account, through the API. It opens and merges pull requests, starts workflows, and gives each task its own short-lived Gitea token.
+- **Workflows to Django:** the runner signs in with its job token, which can create a task or report a result, but can never grant or answer a question.
+
+### Merging
+
+- Django’s account is the only one allowed to merge into a protected branch, and it merges only with a grant for that exact commit. Gitea enforces who; Django decides whether.
+- Changing the checks (workflows, tests, linter config, lockfiles) asks first in Django, and Gitea’s protected file patterns stop it happening any other way.
+- The owner keeps Gitea admin rights for emergencies. A merge outside Django still arrives as a webhook, and is logged as one.
+
+### Watching
+
+If Gitea is down, workflows stop without a word. Django emails the owner when a scheduled run it expects hasn’t reported in.
+
+### Check before relying on
+
+- Gitea 29 can start a workflow through its API.
+- Gitea 29 honors `concurrency`. Until that’s confirmed, a workflow that must not overlap takes a lock.
+- Gitea ignores a job’s `environment`, so deployment approvals are grants in Django, never Gitea environments.
 
 ## Build order
 
