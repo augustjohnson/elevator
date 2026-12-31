@@ -28,6 +28,18 @@ sync_file host/apt/20auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades
 sync_file host/apt/52unattended-upgrades-local /etc/apt/apt.conf.d/52unattended-upgrades-local
 sync_file host/logrotate/elevator-router /etc/logrotate.d/elevator-router
 
+# systemd units: reloaded when they change, and the grants watcher kept on.
+units_changed=0
+for unit in host/systemd/*; do
+  target=/etc/systemd/system/$(basename "$unit")
+  if ! cmp -s "$unit" "$target"; then
+    install -m 0644 "$unit" "$target" && log "updated $target"
+    units_changed=1
+  fi
+done
+(( units_changed )) && systemctl daemon-reload
+systemctl enable --now -q elevator-grants.path
+
 # The router's log: rsyslog accepts it only from the default gateway, so the
 # router's address comes from the route table, not this public repo.
 router=$(ip -4 route show default | awk '{print $3; exit}')

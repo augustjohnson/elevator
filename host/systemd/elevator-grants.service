@@ -1,0 +1,9 @@
+# Installed to /etc/systemd/system/ by bin/elevator-reconcile. Edit the repo copy.
+# Started by elevator-grants.path. Logs to journalctl -t elevator.
+[Unit]
+Description=Apply the app's grants to the proxies and workers
+
+[Service]
+Type=oneshot
+ExecStart=/opt/elevator/bin/elevator-grants
+SyslogIdentifier=elevator

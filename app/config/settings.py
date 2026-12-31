@@ -88,6 +88,11 @@ JOB_TOKENS = os.environ.get("DJANGO_JOB_TOKENS", "/data/job-tokens.json")
 # The most a report may hold.
 MAX_REPORT_BYTES = 1_000_000
 
+# Grants, shared with bin/elevator-grants on the machine (core/grants.py): the
+# app writes jobs.json, and reads the network grant names.
+JOBS_EXPORT = os.environ.get("DJANGO_JOBS_EXPORT", "/data/jobs.json")
+NETWORK_NAMES = os.environ.get("DJANGO_NETWORK_NAMES", "/data/network-names.json")
+
 # Gitea signs its webhooks with this; see core/gitea.py.
 GITEA_WEBHOOK_SECRET = os.environ.get("GITEA_WEBHOOK_SECRET", "")
 MAX_WEBHOOK_BYTES = 5_000_000

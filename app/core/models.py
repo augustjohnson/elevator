@@ -48,18 +48,58 @@ class Question(Stamped):
         return self.text[:80]
 
 
-class Grant(Stamped):
-    """This task may do this action to this target until this time."""
+class Job(Stamped):
+    """A worker that holds grants of its own: a VM or container, by its name,
+    such as router-jobs. Its token is kept on the machine; see grants.py."""
 
-    task = models.ForeignKey(Task, on_delete=models.PROTECT, related_name="grants")
-    action = models.CharField(max_length=100)
-    target = models.CharField(max_length=200)
-    expires = models.DateTimeField(null=True, blank=True, help_text="Empty: when the task ends.")
+    name = models.SlugField(max_length=40, unique=True, help_text="The worker VM or container's name.")
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Grant(Stamped):
+    """This task (or job) may do this action to this target until this time."""
+
+    class Action(models.TextChoices):
+        REACH = "reach", "reach (a network grant)"
+
+    task = models.ForeignKey(Task, on_delete=models.PROTECT, null=True, blank=True, related_name="grants")
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, null=True, blank=True, related_name="grants")
+    action = models.CharField(max_length=100, choices=Action, default=Action.REACH)
+    target = models.CharField(max_length=200, help_text="For reach: a name from network.toml.")
+    expires = models.DateTimeField(null=True, blank=True,
+                                   help_text="Empty: when the task ends, or for good for a job.")
     question = models.ForeignKey(Question, on_delete=models.PROTECT, null=True, blank=True,
                                  help_text="The question whose answer created it.")
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(task__isnull=False, job__isnull=True) | models.Q(task__isnull=True, job__isnull=False),
+                name="grant_for_a_task_or_a_job"),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        from .grants import network_names
+
+        if (self.task_id is None) == (self.job_id is None):
+            raise ValidationError("A grant is for a task or a job, not both or neither.")
+        names = network_names()
+        if self.action == self.Action.REACH and names and self.target not in names:
+            raise ValidationError({"target": f"No network grant named {self.target!r}. "
+                                             f"There are: {', '.join(sorted(names))}."})
+
     def __str__(self):
-        return f"{self.task_id} may {self.action} {self.target}"
+        who = self.job or f"task {self.task_id}"
+        until = f" until {self.expires:%Y-%m-%d %H:%M}" if self.expires else ""
+        return f"{who} may {self.action} {self.target}{until}"
 
 
 class Evidence(Stamped):

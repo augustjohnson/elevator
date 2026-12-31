@@ -1,0 +1,11 @@
+# Installed to /etc/systemd/system/ by bin/elevator-reconcile. Edit the repo copy.
+# When the app changes a job or grant, it rewrites jobs.json, and this applies
+# it at once (elevator-grants.service).
+[Unit]
+Description=Apply grants when the app changes them
+
+[Path]
+PathChanged=/srv/elevator/app/jobs.json
+
+[Install]
+WantedBy=multi-user.target

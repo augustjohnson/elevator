@@ -2,7 +2,8 @@
 """Turn network grants into proxy rules, and give each worker its token.
 
 Reads the named grants (network.toml, in this repo) and which job gets which
-names (/srv/elevator/jobs.toml, on the machine only), then writes:
+names: the app's /srv/elevator/app/jobs.json, or /srv/elevator/jobs.toml
+before the app had them. Then writes:
 
   /srv/elevator/squid/etc/squid.conf  egress proxy: each job reaches only the
                                       hosts its grants name; every request,
@@ -13,20 +14,23 @@ names (/srv/elevator/jobs.toml, on the machine only), then writes:
                                       on the worker network
   /srv/elevator/app/job-tokens.json   SHA-256 of each job's token, so the app
                                       knows a job by its token but can't use it
+  /srv/elevator/app/network-names.json  the names the app may grant
 
 Each job has one token, kept in /srv/elevator/grants/tokens.json. It's the
-job's login to both proxies and to the app's API, so the owner's Claude token never enters a
-worker.
-Taking a job out of jobs.toml revokes its token. A running worker VM named
-after the job gets the token and proxy settings.
+job's login to both proxies and to the app's API, so the owner's Claude token
+never enters a worker. Removing a job revokes its token. A running worker
+named after the job gets the token and proxy settings.
 
-If anything is wrong (a missing grant name, a bad job name) it changes
-nothing and exits non-zero, so the proxies keep their last rules.
+If anything is wrong (a bad job name, unreadable input) it changes nothing
+and exits non-zero, so the proxies keep their last rules. A grant from the
+app for a name network.toml no longer has is left out, with a warning.
 
-Run hourly by bin/elevator-reconcile, and by hand after editing jobs.toml:
+Run when the app changes a grant (the elevator-grants.path unit), hourly by
+bin/elevator-reconcile (which also ends expired grants), and by hand:
 
     sudo /opt/elevator/bin/elevator-grants
 """
+import datetime as dt
 import hashlib
 import json
 import os
@@ -47,6 +51,8 @@ MODEL_PORT = 8080
 API_PORT = 8081
 # The app runs as this uid and reads job-tokens.json as its group.
 APP_GID = 1002
+# Which job gets which grant, as the app decides it (app/core/grants.py).
+APP_JOBS = DATA / "app/jobs.json"
 # Reached without the egress proxy: Gitea through the fence, the model
 # through the model proxy.
 NOT_EGRESS = {"gitea", "model"}
@@ -86,12 +92,35 @@ def write(path, text, mode=0o600, gid=None):
     return True
 
 
+def from_app(path):
+    """Jobs and their network grants as the app exported them, leaving out
+    grants that have expired and names network.toml no longer has."""
+    data = json.loads(path.read_text())
+    now = dt.datetime.now(dt.timezone.utc)
+    jobs = {}
+    for job, spec in data.get("jobs", {}).items():
+        names = []
+        for g in spec.get("network", []):
+            expires = dt.datetime.fromisoformat(g["expires"]) if g.get("expires") else None
+            if expires is None or expires > now:
+                names.append(g["name"])
+        jobs[job] = {"network": names}
+    return jobs
+
+
 def load():
+    """The named grants, and which job gets which: from the app's jobs.json
+    once it exists, or from jobs.toml before that."""
     try:
         grants = tomllib.loads((REPO / "network.toml").read_text())
-        path = DATA / "jobs.toml"
-        jobs = tomllib.loads(path.read_text()) if path.exists() else {}
-    except (OSError, tomllib.TOMLDecodeError) as e:
+        if APP_JOBS.exists():
+            source, jobs = "the app", from_app(APP_JOBS)
+            if (DATA / "jobs.toml").exists():
+                log("note: jobs.toml isn't used now that the app has the jobs; it can be deleted")
+        else:
+            path = DATA / "jobs.toml"
+            source, jobs = "jobs.toml", tomllib.loads(path.read_text()) if path.exists() else {}
+    except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as e:
         fail(str(e))
     for name, grant in grants.items():
         for host in grant.get("hosts", []):
@@ -99,10 +128,17 @@ def load():
                 fail(f"network.toml: {name}: bad host {host!r}")
     for job, spec in jobs.items():
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", job):
-            fail(f"jobs.toml: bad job name {job!r} (lowercase letters, digits, dashes)")
-        for name in spec.get("network", []):
-            if name not in grants:
-                fail(f"jobs.toml: {job}: no network grant named {name!r}")
+            fail(f"{source}: bad job name {job!r} (lowercase letters, digits, dashes)")
+        for name in list(spec.get("network", [])):
+            if name in grants:
+                continue
+            if source == "the app":
+                # Fail closed for this grant only: a name dropped from
+                # network.toml stops working, and the rest still apply.
+                log(f"WARN: {job}: no network grant named {name!r}; left out")
+                spec["network"].remove(name)
+            else:
+                fail(f"{source}: {job}: no network grant named {name!r}")
     return grants, jobs
 
 
@@ -308,6 +344,9 @@ def main():
     caddy_changed = write(DATA / "caddy/etc/Caddyfile", caddyfile(jobs, tokens))
     hashes = {job: hashlib.sha256(tokens[job]["token"].encode()).hexdigest() for job in jobs}
     write(DATA / "app/job-tokens.json", json.dumps(hashes, indent=2) + "\n", 0o640, APP_GID)
+    # The names the app may grant, from network.toml.
+    names = {name: g.get("description", "") for name, g in grants.items()}
+    write(DATA / "app/network-names.json", json.dumps(names, indent=2, sort_keys=True) + "\n", 0o640, APP_GID)
     if squid_changed:
         reload("squid", ["squid", "-k", "reconfigure"])
     if caddy_changed:

@@ -214,3 +214,94 @@ class GiteaWebhooks(TestCase):
         sig = _hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
         r = self.client.generic("POST", "/api/gitea", body, headers={"X-Gitea-Signature": sig})
         self.assertEqual(r.status_code, 400)
+
+
+import datetime as dt
+import io
+from pathlib import Path
+
+from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.utils import timezone
+
+from .models import Grant, Job
+
+GRANTS_DIR = tempfile.mkdtemp()
+NAMES = Path(GRANTS_DIR) / "network-names.json"
+NAMES.write_text(json.dumps({"gitea": "", "model": "Inference", "python-packages": "PyPI"}))
+EXPORT = Path(GRANTS_DIR) / "jobs.json"
+
+
+@override_settings(JOBS_EXPORT=str(EXPORT), NETWORK_NAMES=str(NAMES))
+class Grants(TestCase):
+    def setUp(self):
+        self.job = Job.objects.create(name="router-jobs", actor="august")
+
+    def exported(self):
+        return json.loads(EXPORT.read_text())["jobs"]
+
+    def test_a_job_with_no_grants_is_exported(self):
+        self.assertEqual(self.exported(), {"router-jobs": {"network": []}})
+
+    def test_giving_a_grant_rewrites_the_export_at_once(self):
+        Grant.objects.create(job=self.job, target="python-packages", actor="august")
+        self.assertEqual(self.exported()["router-jobs"]["network"], [{"name": "python-packages", "expires": None}])
+
+    def test_expiry_is_exported(self):
+        when = timezone.now() + dt.timedelta(hours=2)
+        Grant.objects.create(job=self.job, target="model", expires=when, actor="august")
+        self.assertEqual(self.exported()["router-jobs"]["network"][0]["expires"], when.isoformat())
+
+    def test_taking_a_grant_away_rewrites_it(self):
+        g = Grant.objects.create(job=self.job, target="model", actor="august")
+        g.delete()
+        self.assertEqual(self.exported()["router-jobs"]["network"], [])
+
+    def test_removing_a_job_takes_its_grants(self):
+        Grant.objects.create(job=self.job, target="model", actor="august")
+        self.job.delete()
+        self.assertEqual(self.exported(), {})
+
+    def test_a_grant_is_for_a_task_or_a_job(self):
+        with self.assertRaises(ValidationError):
+            Grant(target="model", actor="august").full_clean()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Grant.objects.create(target="model", actor="august")
+
+    def test_only_network_names_that_exist(self):
+        with self.assertRaises(ValidationError):
+            Grant(job=self.job, target="the-whole-internet", actor="august").full_clean()
+        Grant(job=self.job, target="python-packages", actor="august").full_clean()
+
+    def test_the_admin_logs_who_gave_a_grant(self):
+        self.client.force_login(User.objects.create_superuser("august", password="x"))
+        r = self.client.post("/admin/core/grant/add/", {"job": self.job.pk, "action": "reach", "target": "model"})
+        self.assertEqual(r.status_code, 302, r.content[:500])
+        g = Grant.objects.get()
+        self.assertEqual(g.actor, "august")
+        e = LogEntry.objects.get(event="grant.given")
+        self.assertEqual((e.actor, e.details["job"], e.details["target"]), ("august", "router-jobs", "model"))
+
+    def test_the_admin_refuses_an_unknown_name(self):
+        self.client.force_login(User.objects.create_superuser("august", password="x"))
+        r = self.client.post("/admin/core/grant/add/", {"job": self.job.pk, "action": "reach", "target": "everything"})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "No network grant named")
+        self.assertEqual(Grant.objects.count(), 0)
+
+    def test_the_admin_logs_taking_a_grant_away(self):
+        g = Grant.objects.create(job=self.job, target="model", actor="august")
+        self.client.force_login(User.objects.create_superuser("august", password="x"))
+        self.client.post(f"/admin/core/grant/{g.pk}/delete/", {"post": "yes"})
+        self.assertEqual(Grant.objects.count(), 0)
+        self.assertEqual(LogEntry.objects.get(event="grant.taken_away").details["target"], "model")
+
+    def test_import_jobs_toml(self):
+        toml = '[worker]\nnetwork = ["model"]\n\n[checks]\nnetwork = []\n\n[router-jobs]\nnetwork = ["python-packages"]\n'
+        call_command("import_jobs", stdin=io.StringIO(toml), stdout=io.StringIO())
+        jobs = self.exported()
+        self.assertEqual(jobs["worker"]["network"], [{"name": "model", "expires": None}])
+        self.assertEqual(jobs["checks"]["network"], [])
+        self.assertEqual(jobs["router-jobs"]["network"], [{"name": "python-packages", "expires": None}])
+        call_command("import_jobs", stdin=io.StringIO(toml), stdout=io.StringIO())
+        self.assertEqual(Grant.objects.count(), 2)
