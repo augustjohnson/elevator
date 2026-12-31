@@ -37,7 +37,7 @@ August has settled these. Implementation should not reopen them.
 - Everything updates itself to the newest version: Ubuntu daily, rebooting at midnight when needed, and Gitea and other services within the hour. Data is snapshotted before each service update.
 - Network access is granted by name, per job. Each name lists the hosts it allows, and a job reaches only the names it was granted. The first names are `gitea`, `model`, `python-packages`, `node-packages` and `github-read`.
 - Network grants are enforced outside the worker. Its network reaches only Gitea and two proxies on the machine: one allows only the job’s granted hosts and logs every request, the other adds the model key, so the key never enters the worker.
-- LXD runs the worker virtual machine.
+- LXD runs the worker virtual machines. The agent and the checks that judge its work run in separate ones, so the agent can’t tamper with the results.
 - Inference uses the owner’s Claude Pro subscription, through Claude Code. The model proxy holds the subscription token. Workers share its usage limits with the owner’s own use, and there is no per-request cost to cap.
 - Versions are plain numbers, with no codenames.
 
@@ -114,7 +114,7 @@ Each step ends with a test. Don’t start the next one until it passes.
    - Test: `/dev/kvm` exists and `kvm_amd` is loaded, and nothing is reachable from the public internet.
 2. **Set up Gitea.** Add a separate worker account and protect `main`. *Done Dec 30, 2026.*
    - Test: the worker account tries to push to `main` and is refused.
-3. **Set up the worker machine.** An LXD virtual machine on its own network, the proxy for named network grants, the model proxy, and Claude Code and the test runner inside the machine.
+3. **Set up the worker machine.** An LXD virtual machine on its own network, the proxy for named network grants, the model proxy, and Claude Code and the test runner inside the machine. *Done Dec 31, 2026.*
    - Test: it opens a pull request with check results, it can’t reach other devices at home or hosts outside its grants, and no model key is visible inside it.
 4. **Set up backups.** Copy Gitea off the machine every night.
    - Test: a full restore works on another machine.
