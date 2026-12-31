@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% block title %}Task {{ task.pk }} · Elevator{% endblock %}
+{% block content %}
+<p class="muted"><a href="{% url 'tasks' %}">Tasks</a> · {{ task.repo }} · branch {{ task.branch|default:"(not started)" }}</p>
+<h1>#{{ task.pk }} {{ task.goal|truncatechars:120 }}</h1>
+{% for m in messages %}<p class="{% if m.tags == 'error' %}bad{% else %}good{% endif %}">{{ m }}</p>{% endfor %}
+<p>Status: <strong class="{% if task.status == 'waiting' %}bad{% elif task.status == 'done' %}good{% endif %}">{{ task.get_status_display }}</strong>
+  {% if task.status != 'done' and task.status != 'failed' and task.status != 'stopped' %}
+  <form method="post" action="{% url 'task-stop' task.pk %}">{% csrf_token %}<button class="secondary">Stop</button></form>{% endif %}</p>
+<p style="white-space: pre-wrap">{{ task.goal }}</p>
+
+{% for q in open %}
+<section class="pull">
+  <h2>{% if q.kind == 'permission' %}May it do this?{% else %}Question{% endif %}</h2>
+  {% if q.kind == 'permission' %}<p><code>{{ q.action.tool }}</code>: <code style="white-space: pre-wrap">{% if q.action.input.command %}{{ q.action.input.command }}{% else %}{{ q.action.input }}{% endif %}</code></p>
+  {% else %}<p style="white-space: pre-wrap">{{ q.text }}</p>{% endif %}
+  {% if q.recommendation %}<p><strong>Recommends:</strong> {{ q.recommendation }}</p>{% endif %}
+  {% if q.cost_of_being_wrong %}<p><strong>Cost of being wrong:</strong> {{ q.cost_of_being_wrong }}</p>{% endif %}
+  {% if q.can_be_undone is not None %}<p><strong>Can be undone:</strong> {{ q.can_be_undone|yesno:"yes,no" }}</p>{% endif %}
+  <form method="post" action="{% url 'question-answer' q.pk %}">{% csrf_token %}
+    {% if q.kind == 'permission' %}
+      <label><input type="radio" name="answer" value="no" required> No</label>
+      <label><input type="radio" name="answer" value="once"> Once</label>
+      <label><input type="radio" name="answer" value="task"> For this task</label>
+    {% else %}
+      {% for o in q.options %}<label><input type="radio" name="answer" value="{{ o }}" required> {{ o }}</label><br>{% endfor %}
+      {% if not q.options %}<textarea name="answer" rows="2" required></textarea>{% endif %}
+    {% endif %}
+    <p><input name="reason" placeholder="Reason (optional)" size="50"> <button>Answer</button></p>
+  </form>
+</section>
+{% endfor %}
+
+{% if result %}<h2>Result</h2>{{ result }}{% endif %}
+
+{% if answered %}<h2>Answered</h2><ul>
+{% for q in answered %}<li>{% if q.kind == 'permission' %}{{ q.text }}{% else %}{{ q.text|truncatechars:150 }}{% endif %} → <strong>{{ q.answer }}</strong>{% if q.reason %} ({{ q.reason }}){% endif %} <span class="muted">{{ q.answered|date:"j M, H:i" }}</span></li>
+{% endfor %}</ul>{% endif %}
+
+<h2>Log</h2><ul class="muted">
+{% for e in log %}<li>{{ e.created|date:"j M, H:i:s" }} · {{ e.event }} · {{ e.actor }}</li>{% endfor %}</ul>
+{% endblock %}

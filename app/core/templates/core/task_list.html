@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% block title %}Tasks · Elevator{% endblock %}
+{% block content %}
+<h1>Tasks</h1>
+{% for m in messages %}<p class="{% if m.tags == 'error' %}bad{% else %}good{% endif %}">{{ m }}</p>{% endfor %}
+<form method="post" class="newtask">{% csrf_token %}
+  <label>Repo <input name="repo" placeholder="august/scratch" required></label>
+  <label>Goal <textarea name="goal" rows="3" required></textarea></label>
+  <label>Out of scope <textarea name="out_of_scope" rows="2"></textarea></label>
+  <button>Start the task</button>
+</form>
+<ul class="reports">
+{% for t in tasks %}
+  <li><a href="{% url 'task' t.pk %}">#{{ t.pk }} {{ t.goal|truncatechars:90 }}</a>
+      <span class="muted">· {{ t.repo }} · </span><span class="{% if t.status == 'waiting' %}bad{% elif t.status == 'done' %}good{% else %}muted{% endif %}">{{ t.get_status_display }}</span>
+      <span class="muted">· {{ t.updated|date:"j M, H:i" }}</span></li>
+{% empty %}<li class="muted">No tasks yet.</li>{% endfor %}
+</ul>
+{% endblock %}

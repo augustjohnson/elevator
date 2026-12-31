@@ -431,3 +431,187 @@ class Merging(TestCase):
         self.assertContains(self.client.get("/pulls/"), "Granted until")
         self.client.post(f"/pulls/august/scratch/{PR}/merge/")
         self.gitea["merge"].assert_called_once_with(REPO, PR, OLD)
+
+
+from . import tasks as task_logic
+from .models import Question
+
+WORKER_TOKEN = "worker-secret-token"
+TASK_TOKENS = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+json.dump({"worker": hashlib.sha256(WORKER_TOKEN.encode()).hexdigest(),
+           "router-jobs": hashlib.sha256(TOKEN.encode()).hexdigest()}, TASK_TOKENS)
+TASK_TOKENS.close()
+
+
+@override_settings(JOB_TOKENS=TASK_TOKENS.name, JOBS_EXPORT=str(EXPORT), NETWORK_NAMES=str(NAMES))
+class Sessions(TestCase):
+    """Step 7: a session pauses on a question and resumes with the answer."""
+
+    def setUp(self):
+        self.owner = User.objects.create_superuser("august", password="x")
+        self.task = Task.objects.create(goal="Add a README section", repo="august/scratch", actor="august")
+
+    def call(self, path, data=None, token=WORKER_TOKEN):
+        return self.client.post(f"/api/{path}", json.dumps(data or {}), content_type="application/json",
+                                headers={"Authorization": f"Bearer {token}"})
+
+    def next(self):
+        return self.call("tasks/next").json()["task"]
+
+    def answer(self, q, value, reason=""):
+        self.client.force_login(self.owner)
+        return self.client.post(f"/questions/{q}/answer/", {"answer": value, "reason": reason})
+
+    def status(self):
+        self.task.refresh_from_db()
+        return self.task.status
+
+    def test_only_the_worker_runs_tasks(self):
+        self.assertEqual(self.call("tasks/next", token=TOKEN).status_code, 403)
+        self.assertEqual(self.call("tasks/next", token="nope").status_code, 401)
+
+    def test_claiming_starts_it_once(self):
+        t = self.next()
+        self.assertEqual((t["action"], t["branch"], t["repo"]), ("start", f"task-{self.task.pk}", "august/scratch"))
+        self.assertIn("Add a README section", t["prompt"])
+        self.assertIn("ask_owner", t["rules"])
+        self.assertEqual(self.status(), "running")
+        self.assertIsNone(self.next())
+
+    def test_finishing_with_no_questions_is_done(self):
+        self.next()
+        self.call(f"tasks/{self.task.pk}/done", {"result": "Opened PR #9.", "session_id": "s-1"})
+        self.assertEqual(self.status(), "done")
+        self.assertEqual((self.task.result, self.task.session_id), ("Opened PR #9.", "s-1"))
+
+    def test_a_question_pauses_and_the_answer_resumes_the_same_session(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/questions", {
+            "question": "Which heading?", "options": ["Setup", "Install"], "recommendation": "Setup",
+            "cost_of_being_wrong": "A rename", "can_be_undone": True}).json()["id"]
+        self.call(f"tasks/{self.task.pk}/done", {"result": "Asked about the heading.", "session_id": "s-1"})
+        self.assertEqual(self.status(), "waiting")
+        self.assertIsNone(self.next(), "no answer means it waits")
+        self.answer(q, "Install", "matches the other repos")
+        self.assertEqual(self.status(), "answered")
+        t = self.next()
+        self.assertEqual((t["action"], t["session_id"]), ("resume", "s-1"))
+        self.assertIn("Answer: Install", t["prompt"])
+        self.assertIn("matches the other repos", t["prompt"])
+        self.assertTrue(Question.objects.get(pk=q).delivered)
+
+    def test_an_answer_is_given_to_the_session_once(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/questions", {"question": "A?"}).json()["id"]
+        self.call(f"tasks/{self.task.pk}/done", {"session_id": "s-1"})
+        self.answer(q, "yes")
+        self.next()
+        b = self.call(f"tasks/{self.task.pk}/questions", {"question": "B?"}).json()["id"]
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.answer(b, "no")
+        prompt = self.next()["prompt"]
+        self.assertIn("B?", prompt)
+        self.assertNotIn("A?", prompt)
+
+    def test_an_action_outside_the_rules_asks_for_that_exact_action(self):
+        self.next()
+        r = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "pip install requests"}}).json()
+        self.assertFalse(r["allowed"])
+        q = Question.objects.get(pk=r["question"])
+        self.assertEqual((q.kind, q.action["input"]["command"]), ("permission", "pip install requests"))
+        again = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "pip install requests"}}).json()
+        self.assertEqual(again["question"], q.pk, "the same action isn't asked twice")
+
+    def test_once_allows_that_action_one_time(self):
+        self.next()
+        action = {"tool": "Bash", "input": {"command": "pip install requests"}}
+        q = self.call(f"tasks/{self.task.pk}/permission", action).json()["question"]
+        self.call(f"tasks/{self.task.pk}/done", {"session_id": "s-1"})
+        self.answer(q, "once")
+        self.assertIn("allowed it, once", self.next()["prompt"])
+        self.assertTrue(self.call(f"tasks/{self.task.pk}/permission", action).json()["allowed"])
+        self.assertFalse(self.call(f"tasks/{self.task.pk}/permission", action).json()["allowed"])
+
+    def test_once_covers_only_the_exact_action(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "pip install requests"}}).json()["question"]
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.answer(q, "once")
+        self.next()
+        other = {"tool": "Bash", "input": {"command": "pip install requests flask"}}
+        self.assertFalse(self.call(f"tasks/{self.task.pk}/permission", other).json()["allowed"])
+
+    def test_for_this_task_allows_it_until_the_task_ends(self):
+        self.next()
+        action = {"tool": "WebFetch", "input": {"url": "https://example.com"}}
+        q = self.call(f"tasks/{self.task.pk}/permission", action).json()["question"]
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.answer(q, "task")
+        self.next()
+        for _ in range(3):
+            self.assertTrue(self.call(f"tasks/{self.task.pk}/permission", action).json()["allowed"])
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.assertEqual(self.status(), "done")
+        self.assertFalse(Grant.objects.filter(task=self.task).exists(), "grants end with the task")
+
+    def test_no_is_passed_on(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "rm -rf /"}}).json()["question"]
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.answer(q, "no", "never")
+        self.assertIn("the owner said no", self.next()["prompt"])
+        self.assertFalse(Grant.objects.filter(task=self.task).exists())
+
+    def test_a_permission_answer_must_be_no_once_or_task(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/permission", {"tool": "Bash", "input": {"command": "x"}}).json()["question"]
+        self.answer(q, "sure")
+        self.assertIsNone(Question.objects.get(pk=q).answered)
+
+    def test_a_restart_resumes_the_running_task(self):
+        self.next()
+        self.call(f"tasks/{self.task.pk}/session", {"session_id": "s-1"})
+        self.call("runner/started")
+        self.assertEqual(self.status(), "answered")
+        t = self.next()
+        self.assertEqual((t["action"], t["session_id"]), ("resume", "s-1"))
+        self.assertIn("worker restarted", t["prompt"])
+
+    def test_a_restart_before_a_session_starts_it_again(self):
+        self.next()
+        self.call("runner/started")
+        self.assertEqual(self.status(), "queued")
+
+    def test_stopping(self):
+        self.client.force_login(self.owner)
+        self.client.post(f"/tasks/{self.task.pk}/stop/")
+        self.assertEqual(self.status(), "stopped")
+        self.assertIsNone(self.next())
+
+    def test_every_step_is_logged(self):
+        self.next()
+        q = self.call(f"tasks/{self.task.pk}/questions", {"question": "Q?"}).json()["id"]
+        self.call(f"tasks/{self.task.pk}/done", {})
+        self.answer(q, "yes")
+        self.next()
+        events = list(LogEntry.objects.filter(task=self.task).order_by("pk").values_list("event", flat=True))
+        self.assertEqual(events, ["task.started", "question.asked", "task.waiting", "question.answered", "task.resumed"])
+
+    def test_the_owner_starts_a_task_from_the_page(self):
+        self.client.force_login(self.owner)
+        r = self.client.post("/tasks/", {"repo": "august/scratch", "goal": "Fix the typo"})
+        new = Task.objects.get(goal="Fix the typo")
+        self.assertRedirects(r, f"/tasks/{new.pk}/")
+        self.assertEqual(new.status, "queued")
+
+    def test_the_task_page_shows_open_questions(self):
+        self.next()
+        self.call(f"tasks/{self.task.pk}/questions", {"question": "Which heading?", "options": ["Setup", "Install"]})
+        self.client.force_login(self.owner)
+        page = self.client.get(f"/tasks/{self.task.pk}/")
+        self.assertContains(page, "Which heading?")
+        self.assertContains(page, 'value="Install"')
+
+    def test_pages_are_for_the_owner_only(self):
+        self.client.force_login(User.objects.create_user("someone", password="x"))
+        self.assertEqual(self.client.get("/tasks/").status_code, 302)

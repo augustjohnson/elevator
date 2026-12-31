@@ -49,5 +49,14 @@ SQL. A test fails if a later migration loses the triggers.
    and passing evidence for the commit, and asks Gitea to merge only if the
    head is still that commit. A grant covers one merge; a new commit needs a
    new grant (step 6's test).
-6. **Sessions and questions.** Tasks run through the Agent SDK, pause on a
-   question, and resume (step 7).
+6. **Sessions and questions.** *Done.* The owner starts a task at
+   `/tasks/`. The runner in `worker` (`worker/runner.py`) claims it and runs
+   a Claude Code session with the Agent SDK on a fresh clone, with the house
+   rules (`core/tasks.py`) allowed from the start. A session pauses by ending
+   its turn: after asking the owner (the `ask_owner` tool), or when an action
+   outside the rules is refused and becomes a permission question for that
+   exact action. The owner answers on the task's page (no, once, or for this
+   task), and the task resumes in the same session. A restart resumes a task
+   that was running (step 7).
+7. **Email.** *Tabled.* Questions reach the owner by email when they're away, with a
+   link to the page that answers them (never a link that answers by itself).

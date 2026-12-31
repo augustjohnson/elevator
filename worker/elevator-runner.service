@@ -1,0 +1,18 @@
+# Installed in the worker VM by bin/elevator-worker-sync. Edit the repo copy.
+[Unit]
+Description=Elevator's runner: the app's tasks, run with Claude Code
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+Environment=HOME=/home/ubuntu
+Environment=PYTHONPATH=/opt/elevator-runner/lib
+EnvironmentFile=/etc/elevator/env
+ExecStart=/usr/bin/python3 /opt/elevator-runner/runner.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

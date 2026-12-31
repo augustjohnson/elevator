@@ -344,6 +344,32 @@ Webhooks → System Webhooks → Add Webhook → Gitea**, with
 **Test Delivery** on the webhook's page should show a green tick, and a
 `gitea.push` entry in the app's log.
 
+## Tasks in the app
+
+Start a task at http://elevator.lan/tasks/ with a repo and a goal. The runner
+in `worker` (`worker/runner.py`, the `elevator-runner` service there) picks it
+up within 10 seconds and runs a Claude Code session on a fresh clone, at
+`/home/ubuntu/tasks/task-N` on the branch `task-N`.
+
+- **Allowed from the start** (the plan's permission table): reading and
+  editing its clone, git, read-only shell commands, and running tests. The
+  list is `ALLOWED_TOOLS` in `app/core/tasks.py`.
+- **Anything else** is refused and becomes a permission question for that
+  exact action: answer **no**, **once** (that one action, one time) or **for
+  this task** (that action until the task ends).
+- **The agent can ask** with options, a recommendation, the cost of being
+  wrong, and whether it can be undone.
+
+A question pauses the task until it's answered; no answer means it waits.
+Answering resumes the same session with the answers. Grants end with the
+task, and **Stop** ends it.
+
+`bin/elevator-worker-sync` installs the runner and its packages (the newest
+Claude Agent SDK, downloaded on this machine) in `worker`; the hourly
+reconcile runs it. Its log: `lxc exec worker -- journalctl -u elevator-runner -f`.
+
+`bin/elevator-task` still runs a session by hand, outside the app.
+
 ## Merging
 
 Only the app merges into protected branches, through its own Gitea account,

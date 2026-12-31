@@ -1,0 +1,3 @@
+# The runner's packages, newest from PyPI. bin/elevator-worker-sync downloads
+# them on the machine, since the worker has no network for it.
+claude-agent-sdk

@@ -77,3 +77,58 @@ def pull_grant(request, owner, name, number):
 @require_POST
 def pull_merge(request, owner, name, number):
     return _act(request, owner, name, number, "merge")
+
+
+from . import tasks as task_logic
+from .models import LogEntry, Question, Task
+
+
+@owner_only
+def task_list(request):
+    if request.method == "POST":
+        repo = request.POST.get("repo", "").strip()
+        goal = request.POST.get("goal", "").strip()
+        if not (repo.count("/") == 1 and goal):
+            messages.error(request, "A task needs a repo (owner/name) and a goal.")
+        else:
+            task = Task.objects.create(repo=repo, goal=goal, out_of_scope=request.POST.get("out_of_scope", "").strip(),
+                                       actor=request.user.get_username())
+            task_logic.log(task, "task.created", task.actor, repo=repo)
+            return redirect("task", task.pk)
+    return render(request, "core/task_list.html", {"tasks": Task.objects.order_by("-updated")[:100]})
+
+
+@owner_only
+def task_detail(request, pk):
+    task = get_object_or_404(Task, pk=pk)
+    return render(request, "core/task_detail.html", {
+        "task": task, "open": task.open_questions.order_by("pk"),
+        "answered": task.questions.filter(answered__isnull=False).order_by("-answered"),
+        "log": LogEntry.objects.filter(task=task).order_by("-created")[:50],
+        "result": render_markdown(task.result) if task.result else ""})
+
+
+@owner_only
+@require_POST
+def task_stop(request, pk):
+    task = get_object_or_404(Task, pk=pk)
+    if task.status not in (Task.Status.DONE, Task.Status.FAILED, Task.Status.STOPPED):
+        task.status = Task.Status.STOPPED
+        task.save()
+        task_logic.end_grants(task)
+        task_logic.log(task, "task.stopped", request.user.get_username())
+    return redirect("task", pk)
+
+
+@owner_only
+@require_POST
+def question_answer(request, pk):
+    q = get_object_or_404(Question, pk=pk, answered__isnull=True)
+    answer = request.POST.get("answer", "").strip()
+    if q.kind == Question.Kind.PERMISSION and answer not in ("no", "once", "task"):
+        messages.error(request, "Answer no, once, or for this task.")
+    elif not answer:
+        messages.error(request, "An answer is needed. Silence is never approval.")
+    else:
+        task_logic.answer(q, request.user, answer, request.POST.get("reason", "").strip())
+    return redirect("task", q.task_id)
