@@ -43,7 +43,7 @@ SQL. A test fails if a later migration loses the triggers.
    systemd path unit runs `bin/elevator-grants` to apply them at once. The
    tokens stay on the machine, and the app keeps only their hashes: it never
    needs a token itself, so it never holds one.
-5. **Merging.** *This one.* The app's Gitea account, `elevator`, is the only
+5. **Merging.** *Done.* The app's Gitea account, `elevator`, is the only
    one that merges. On the Pull requests page the owner grants the merge of
    a pull request's exact head commit; the app merges only with that grant
    and passing evidence for the commit, and asks Gitea to merge only if the

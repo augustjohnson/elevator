@@ -171,7 +171,7 @@ Each step ends with a test. Don’t start the next one until it passes.
    - Test: a full restore works on another machine.
 5. **Use it for a week.** Write down every wrong question and every missing one. *Tabled Dec 31, 2026:* the owner moved on to the app. The question and permission screens wait until there's real use to design them from.
    - Test: the list exists. It becomes the spec for step 6.
-6. **Build the smallest app.** Tasks, grants, questions and the log, with one protected action: merging. Built in slices; see `docs/app.md`.
+6. **Build the smallest app.** Tasks, grants, questions and the log, with one protected action: merging. Built in slices; see `docs/app.md`. *Done Dec 31, 2026.*
    - Test: a merge without a grant fails, and so does a merge after the code changes.
 7. **Move sessions into the app.** Questions appear in the session, or by email when the owner is away.
    - Test: a session pauses on a question and resumes the next day.
